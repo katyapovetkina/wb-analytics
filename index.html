@@ -4,68 +4,113 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>WB аналитика — воронка, заказы, остатки</title>
+<title>WB аналитика</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
-:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--mute:#6e6e73;--line:#e6e4df;--acc:#7b2cbf;--acc2:#c77dff;--good:#1a7f4b;--bad:#c62828;--warn:#b26a00}
+:root{--bg:#f5f4f1;--card:#fff;--ink:#1d1d1f;--mute:#6e6e73;--line:#e7e5e0;--acc:#7b2cbf;--acc2:#c77dff;--soft:#f3ecfb;--good:#1a7f4b;--bad:#c62828;--warn:#b26a00}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
-header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-h1{font-size:17px;margin:0 12px 0 0}select,input,button{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
-button{cursor:pointer}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}a.btn{padding:7px 10px;border-radius:8px;border:1px solid var(--line);text-decoration:none;color:var(--ink);background:#fff}
-.mute{color:var(--mute)}.sp{flex:1}main{padding:16px 18px;max-width:1500px;margin:0 auto}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}.kpi b{display:block;font-size:22px;margin:2px 0}.kpi small{font-size:12px}
-.up{color:var(--good)}.down{color:var(--bad)}
+select,input,button{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+button{cursor:pointer}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+a.btn{padding:7px 10px;border-radius:8px;border:1px solid var(--line);text-decoration:none;color:var(--ink);background:#fff;white-space:nowrap}
+.mute{color:var(--mute)}.sp{flex:1}.up{color:var(--good)}.down{color:var(--bad)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 18px;max-width:1600px;margin:0 auto}
+h1{font-size:17px;margin:0 8px 0 0}
+.tabs{display:flex;gap:4px;padding:0 18px;max-width:1600px;margin:0 auto;overflow-x:auto}
+.tab{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:9px 14px;color:var(--mute);font-weight:600;white-space:nowrap}
+.tab.on{color:var(--acc);border-bottom-color:var(--acc)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 18px 10px;max-width:1600px;margin:0 auto}
+.chip{border-radius:20px;padding:4px 12px;font-size:13px;background:#fff}.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+main{padding:16px 18px;max-width:1600px;margin:0 auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}.kpi b{display:block;font-size:22px;margin:2px 0;white-space:nowrap}.kpi small{font-size:12px}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.ptitle{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.ptitle b{font-size:15px}
 .funnel{display:flex;gap:6px;align-items:stretch}.fstep{flex:1;text-align:center}.fbar{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#fff;border-radius:8px;padding:10px 4px;margin:0 auto;min-width:60px}
 .farrow{align-self:center;font-size:12px;color:var(--mute);text-align:center;min-width:70px}.farrow b{display:block;color:var(--ink);font-size:15px}
+.tablewrap{overflow:auto;max-height:75vh}
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-th{background:#faf9f7;cursor:pointer;user-select:none;font-weight:600;font-size:12px;color:var(--mute)}th:hover{color:var(--ink)}
-td.l,th.l{text-align:left;white-space:normal}tr.row:hover{background:#f3eefa;cursor:pointer}
-.thumb{width:42px;height:56px;object-fit:cover;border-radius:6px;background:#eee;display:block}
-.badge{display:inline-block;font-size:11px;padding:1px 6px;border-radius:10px;background:#f1e6fb;color:var(--acc);margin-top:2px}
+thead th{position:sticky;top:0;background:#faf9f7;z-index:1;cursor:pointer;user-select:none;font-weight:600;font-size:12px;color:var(--mute)}thead tr.grp th{top:0;cursor:default;text-align:center;color:var(--ink);background:#f1eff9;border-left:2px solid #fff}
+thead tr.grp + tr th{top:31px}th:hover{color:var(--ink)}
+td.l,th.l{text-align:left;white-space:normal}tr.row:hover{background:#f7f2fc;cursor:pointer}td.gs,th.gs{border-left:2px solid #efedf7}
+tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
+.thumb{width:40px;height:53px;object-fit:cover;border-radius:6px;background:#eee;display:block}
+.badge{display:inline-block;font-size:11px;padding:1px 6px;border-radius:10px;background:var(--soft);color:var(--acc);margin-top:2px}
 .badge.red{background:#fde8e8;color:var(--bad)}.badge.orange{background:#fff1dc;color:var(--warn)}
-.tablewrap{overflow-x:auto}
 #login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px}
 #login input{width:100%;margin:10px 0}#err{color:var(--bad);min-height:20px}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:20;overflow:auto}.modal.on{display:block}
-.mbox{background:var(--card);max-width:1100px;margin:30px auto;border-radius:14px;padding:18px;position:relative}
+.mbox{background:var(--card);max-width:1150px;margin:30px auto;border-radius:14px;padding:18px;position:relative}
 .close{position:absolute;right:14px;top:12px;font-size:22px;border:0;background:none}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.grid2{grid-template-columns:1fr}}
 .photos{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}.photos figure{margin:0;text-align:center;font-size:12px}.photos img{width:110px;height:146px;object-fit:cover;border-radius:8px;border:2px solid transparent}
 .photos figure.cur img{border-color:var(--acc)}
 .note{background:#fff8e6;border:1px solid #f3dca5;border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.hide{display:none}
 </style>
 </head>
 <body>
 <div id="login">
   <h2 style="margin-top:0">WB аналитика</h2>
-  <div class="mute">Воронка, главное фото, заказы и остатки. Данные зашифрованы — введите пароль.</div>
+  <div class="mute">Воронка, заказы, реклама, маржа и остатки. Данные зашифрованы — введите пароль.</div>
   <input id="pw" type="password" placeholder="Пароль" autofocus>
   <label class="mute"><input type="checkbox" id="remember" style="width:auto;margin:0 6px 0 0">Запомнить на этом устройстве</label>
   <div id="err"></div>
   <button class="pri" id="go" style="width:100%">Открыть</button>
 </div>
 
-<div id="app" style="display:none">
+<div id="app" class="hide">
 <header>
-  <h1>WB аналитика</h1>
-  <select id="cab"></select>
-  <select id="per"><option value="1">Сегодня</option><option value="7" selected>7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">90 дней</option></select>
-  <input id="q" placeholder="Поиск: артикул, название" style="min-width:220px">
-  <label class="mute"><input type="checkbox" id="onlyActive" checked> только с движением</label>
-  <span class="sp"></span>
-  <span class="mute" id="upd"></span>
-  <a class="btn" id="refresh" target="_blank" rel="noopener">Обновить сейчас ↗</a>
-  <button id="logout">Выйти</button>
+  <div class="bar">
+    <h1>WB аналитика</h1>
+    <select id="cab" title="Кабинет"></select>
+    <select id="per" title="Период"><option value="1">Сегодня</option><option value="y">Вчера</option><option value="7" selected>7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">90 дней</option></select>
+    <input id="q" placeholder="Поиск: артикул, название" style="min-width:200px">
+    <label class="mute"><input type="checkbox" id="onlyActive" checked> только с движением</label>
+    <label class="mute" title="Налог от выручки для расчёта маржи">Налог <input id="tax" type="number" min="0" max="30" step="0.5" style="width:62px"> %</label>
+    <span class="sp"></span>
+    <span class="mute" id="upd"></span>
+    <a class="btn" id="refresh" target="_blank" rel="noopener">Обновить ↗</a>
+    <button id="logout">Выйти</button>
+  </div>
+  <div class="chips" id="groups"></div>
+  <div class="tabs">
+    <button class="tab on" data-t="overview">Обзор</button>
+    <button class="tab" data-t="goods">Товары и маржа</button>
+    <button class="tab" data-t="ads">Реклама</button>
+    <button class="tab" data-t="days">По дням</button>
+  </div>
 </header>
 <main>
   <div id="notes"></div>
-  <div class="kpis" id="kpis"></div>
-  <div class="panel"><div class="mute" style="margin-bottom:8px">Воронка за период (все товары)</div><div class="funnel" id="funnel"></div></div>
-  <div class="panel"><canvas id="chartAll" height="80"></canvas></div>
-  <div class="panel tablewrap"><table id="tbl"></table></div>
-  <div class="panel"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b>Сводка по артикулам по дням</b><select id="pm"><option value="all">Все показатели</option><option value="open">Переходы</option><option value="cart">Корзина</option><option value="order">Заказы</option><option value="cr">CR в заказ</option><option value="stock">Остаток</option></select><button id="pcopy">Скопировать для Google Таблицы</button><span class="mute" id="pmsg"></span></div><div class="tablewrap"><table id="pivot"></table></div></div>
+
+  <section id="t-overview">
+    <div class="kpis" id="kpis"></div>
+    <div class="panel"><div class="ptitle"><b>Воронка за период</b><span class="mute">все выбранные товары</span></div><div class="funnel" id="funnel"></div></div>
+    <div class="grid2">
+      <div class="panel"><div class="ptitle"><b>Заказы, реклама и маржа по дням</b></div><canvas id="chMoney" height="150"></canvas></div>
+      <div class="panel"><div class="ptitle"><b>Переходы, корзины и конверсия</b></div><canvas id="chFunnel" height="150"></canvas></div>
+    </div>
+    <div class="panel"><div class="ptitle"><b>Лидеры и отстающие по марже</b><span class="mute">за период</span></div><div class="grid2"><div id="topGood"></div><div id="topBad"></div></div></div>
+  </section>
+
+  <section id="t-goods" class="hide">
+    <div class="panel"><div class="ptitle"><b>Товары</b><span class="mute">нажмите на строку — откроется карточка товара; на заголовок — сортировка</span></div>
+    <div class="tablewrap"><table id="tbl"></table></div></div>
+  </section>
+
+  <section id="t-ads" class="hide">
+    <div class="kpis" id="adKpis"></div>
+    <div class="panel"><div class="ptitle"><b>Реклама по артикулам</b></div><div class="tablewrap"><table id="adTbl"></table></div></div>
+    <div class="panel"><div class="ptitle"><b>Рекламные кампании</b><span class="mute">номер кампании ведёт в рекламный кабинет WB</span></div><div class="tablewrap"><table id="cmpTbl"></table></div></div>
+  </section>
+
+  <section id="t-days" class="hide">
+    <div class="panel"><div class="ptitle"><b>Сводка по артикулам по дням</b>
+      <select id="pm"></select>
+      <button id="pcopy">Скопировать для Google Таблицы</button><span class="mute" id="pmsg"></span></div>
+      <div class="tablewrap"><table id="pivot"></table></div></div>
+  </section>
 </main>
 </div>
 
@@ -74,254 +119,323 @@ td.l,th.l{text-align:left;white-space:normal}tr.row:hover{background:#f3eefa;cur
 <script>
 const $ = s => document.querySelector(s);
 const fmt = n => (n == null || isNaN(n)) ? '—' : Math.round(n).toLocaleString('ru-RU');
-const rub = n => fmt(n) + ' ₽';
+const rub = n => (n == null || isNaN(n)) ? '—' : fmt(n) + ' ₽';
 const pct = (a, b) => b ? a / b * 100 : null;
-const fp = v => v == null ? '—' : v.toFixed(v < 10 ? 1 : 0) + '%';
+const fp = v => v == null || isNaN(v) ? '—' : v.toFixed(Math.abs(v) < 10 ? 1 : 0) + '%';
 const ddmm = s => s ? s.slice(8, 10) + '.' + s.slice(5, 7) : '';
 const mskDay = (d = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(d);
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const range = (end, n) => Array.from({ length: n }, (_, i) => addDays(end, i - n + 1));
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const isDemo = new URLSearchParams(location.search).has('demo');
 const DATA_URL = isDemo ? 'data/demo.enc.json' : 'data/data.enc.json';
-let DB, sortKey = 'orders', sortDir = -1, charts = {};
+let DB, TAB = 'overview', GROUP = '', sortKey = 'ordersSum', sortDir = -1, adSort = 'spend', adDir = -1, charts = {}, PIVOT_TSV = '';
 
-// ---------- расшифровка ----------
+// ---------- вход и расшифровка ----------
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function decrypt(enc, password) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(enc.salt), iterations: enc.iter || 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(enc.iv) }, key, b64(enc.data));
-  return JSON.parse(new TextDecoder().decode(plain));
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(enc.iv) }, key, b64(enc.data))));
 }
-async function open(password, remember) {
+async function login(password, remember) {
   $('#err').textContent = 'Загружаю…';
   try {
     const r = await fetch(DATA_URL + '?t=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) throw new Error('nofile');
-    const enc = await r.json();
-    DB = await decrypt(enc, password);
+    DB = await decrypt(await r.json(), password);
   } catch (e) {
-    $('#err').textContent = e.message === 'nofile' ? 'Данных ещё нет: дождитесь первого сбора в GitHub Actions (≈5 минут).' : 'Неверный пароль';
-    localStorage.removeItem('wbpw'); sessionStorage.removeItem('wbpw'); return;
+    $('#err').textContent = e.message === 'nofile' ? 'Данных ещё нет: дождитесь первого сбора (≈5 минут).' : 'Неверный пароль';
+    try { localStorage.removeItem('wbpw'); sessionStorage.removeItem('wbpw'); } catch {} return;
   }
-  (remember ? localStorage : sessionStorage).setItem('wbpw', password);
-  $('#login').style.display = 'none'; $('#app').style.display = '';
+  try { (remember ? localStorage : sessionStorage).setItem('wbpw', password); } catch {}
+  $('#login').classList.add('hide'); $('#app').classList.remove('hide');
   init();
 }
-$('#go').onclick = () => open($('#pw').value, $('#remember').checked);
+$('#go').onclick = () => login($('#pw').value, $('#remember').checked);
 $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
-$('#logout').onclick = () => { localStorage.removeItem('wbpw'); sessionStorage.removeItem('wbpw'); location.reload(); };
-const saved = localStorage.getItem('wbpw') || sessionStorage.getItem('wbpw') || (isDemo ? 'demo' : '');
-if (saved) open(saved, !!localStorage.getItem('wbpw'));
+$('#logout').onclick = () => { try { localStorage.removeItem('wbpw'); sessionStorage.removeItem('wbpw'); } catch {} location.reload(); };
+{ let saved = ''; try { saved = localStorage.getItem('wbpw') || sessionStorage.getItem('wbpw') || ''; } catch {}
+  if (!saved && isDemo) saved = 'demo'; if (saved) login(saved, !!store.get('wbpw')); }
 
-// ---------- расчёты ----------
-function sumFunnel(C, nm, days) {
-  const f = C.funnel[nm] || {}, o = C.orders[nm] || {};
-  const s = { open: 0, cart: 0, order: 0, orderSum: 0, buyout: 0, buyoutSum: 0, fOrderDays: 0, oCount: 0, oSum: 0 };
+// ---------- период ----------
+function periodDays() {
+  const v = $('#per').value, t = mskDay();
+  if (v === 'y') return { days: [addDays(t, -1)], prev: [addDays(t, -2)] };
+  const n = +v; return { days: range(t, n), prev: range(addDays(t, -n), n) };
+}
+const taxRate = () => (+$('#tax').value || 0) / 100;
+
+// ---------- расчёт по артикулу ----------
+function nmList(C) { return [...new Set([...Object.keys(C.cards), ...Object.keys(C.funnel), ...Object.keys(C.orders), ...Object.keys(C.ads || {}), ...Object.keys(C.fin || {}).filter(n => n !== '0')])]; }
+function calc(C, nm, days) {
+  const f = C.funnel[nm] || {}, o = C.orders[nm] || {}, a = (C.ads || {})[nm] || {}, fi = (C.fin || {})[nm] || {};
+  const s = { open: 0, cart: 0, fOrder: 0, fOrderSum: 0, buyout: 0, buyoutSum: 0, oCount: 0, oSum: 0, views: 0, clicks: 0, spend: 0, atbs: 0, adOrders: 0, adSum: 0, qty: 0, retail: 0, forPay: 0, logistics: 0, other: 0, finDays: 0 };
   for (const d of days) {
-    const x = f[d]; if (x) { s.open += x.open; s.cart += x.cart; s.order += x.order; s.orderSum += x.orderSum; s.buyout += x.buyout; s.buyoutSum += x.buyoutSum; s.fOrderDays++; }
+    const x = f[d]; if (x) { s.open += x.open; s.cart += x.cart; s.fOrder += x.order; s.fOrderSum += x.orderSum; s.buyout += x.buyout; s.buyoutSum += x.buyoutSum; }
     const y = o[d]; if (y) { s.oCount += y.count; s.oSum += y.sum; }
+    const z = a[d]; if (z) { s.views += z.views; s.clicks += z.clicks; s.spend += z.sum; s.atbs += z.atbs; s.adOrders += z.orders; s.adSum += z.sumPrice; }
+    const w = fi[d]; if (w) { s.qty += w.qty; s.retail += w.retail; s.forPay += w.forPay; s.logistics += w.logistics; s.other += w.other; s.finDays++; }
   }
+  const costRow = (C.costs || {})[nm];
+  s.cost = costRow ? costRow.cost : null;
+  s.orders = s.oCount || s.fOrder;
+  s.ordersSum = s.oSum || s.fOrderSum;
+  s.hasFin = s.finDays > 0;
+  s.revenue = s.hasFin ? s.retail : (s.buyoutSum || null);
+  s.buyPct = s.fOrder ? s.buyout / s.fOrder * 100 : null;
+  s.cogs = s.cost == null ? null : s.cost * (s.hasFin ? s.qty : s.buyout);
+  s.tax = (s.revenue || 0) * taxRate();
+  s.margin = s.hasFin && s.cost != null ? s.forPay - s.logistics - s.other - s.cogs - s.spend - s.tax : null;
+  s.marginPct = s.margin != null && s.revenue ? s.margin / s.revenue * 100 : null;
+  s.drr = s.ordersSum ? s.spend / s.ordersSum * 100 : (s.spend ? null : null);
+  s.ctr = pct(s.clicks, s.views); s.cpc = s.clicks ? s.spend / s.clicks : null; s.cpo = s.adOrders ? s.spend / s.adOrders : null;
+  s.cr1 = pct(s.cart, s.open); s.cr2 = pct(s.fOrder, s.cart); s.crAll = pct(s.fOrder, s.open);
   return s;
 }
 function lastStock(C, nm) { const h = C.stocks[nm] || {}; const k = Object.keys(h).sort().pop(); return k ? h[k] : null; }
-function nmList(C) { return [...new Set([...Object.keys(C.cards), ...Object.keys(C.funnel), ...Object.keys(C.orders), ...Object.keys(C.stocks)])]; }
+function nameOf(C, nm) { const c = C.cards[nm] || {}, k = (C.costs || {})[nm]; return { main: (k && k.name) || c.vendorCode || nm, sub: [c.vendorCode && k && k.name && k.name !== c.vendorCode ? c.vendorCode : '', c.subject || '', nm].filter(Boolean).join(' · ') }; }
+function groupOf(C, nm) { return (C.cards[nm] || {}).subject || 'Без предмета'; }
 
-function rows(C, per) {
-  const today = mskDay();
-  const days = range(today, per), prev = range(addDays(today, -per), per);
-  const w1 = range(today, 7), w0 = range(addDays(today, -7), 7), d14 = range(today, 14);
+function rows(C) {
+  const { days, prev } = periodDays(), t = mskDay(), d14 = range(t, 14);
+  const w1 = range(t, 7), w0 = range(addDays(t, -7), 7);
   return nmList(C).map(nm => {
-    const card = C.cards[nm] || {};
-    const s = sumFunnel(C, nm, days), p = sumFunnel(C, nm, prev);
-    const a = sumFunnel(C, nm, w1), b = sumFunnel(C, nm, w0);
-    const st = lastStock(C, nm);
-    const orders = s.oCount || s.order;
-    const avg14 = sumFunnel(C, nm, d14).oCount / 14;
-    const ph = C.photoHistory[nm] || [];
-    const changes = ph.filter(x => !x.first);
-    const lastChange = changes[changes.length - 1];
-    const crW1 = pct(a.order, a.open), crW0 = pct(b.order, b.open);
-    return {
-      nm, card, photo: card.photo || (ph[ph.length - 1] || {}).thumb,
-      open: s.open, cart: s.cart, cr1: pct(s.cart, s.open), order: s.order, cr2: pct(s.order, s.cart), crAll: pct(s.order, s.open),
-      orders, ordersSum: s.oSum || s.orderSum, buyout: s.buyout, buyPct: pct(s.buyout, s.order),
-      ordersPrev: p.oCount || p.order, openPrev: p.open,
-      today: (C.orders[nm] || {})[today]?.count || 0, yesterday: (C.orders[nm] || {})[addDays(today, -1)]?.count || 0,
+    const s = calc(C, nm, days), p = calc(C, nm, prev), a = calc(C, nm, w1), b = calc(C, nm, w0);
+    const st = lastStock(C, nm), avg14 = calc(C, nm, d14).oCount / 14;
+    const ph = C.photoHistory[nm] || [], ch = ph.filter(x => !x.first), lastCh = ch[ch.length - 1];
+    return Object.assign(s, {
+      nm, card: C.cards[nm] || {}, name: nameOf(C, nm), group: groupOf(C, nm),
+      photo: (C.cards[nm] || {}).photo || (ph[ph.length - 1] || {}).thumb,
+      prevOrdersSum: p.ordersSum, prevMargin: p.margin, prevSpend: p.spend, prevOpen: p.open,
+      crDelta: a.crAll != null && b.crAll != null ? a.crAll - b.crAll : null,
+      today: (C.orders[nm] || {})[t]?.count || 0, yesterday: (C.orders[nm] || {})[addDays(t, -1)]?.count || 0,
       stock: st ? st.qty : null, toClient: st ? st.to : 0, daysLeft: st && avg14 > 0 ? st.qty / avg14 : null,
-      crW1, crDelta: crW1 != null && crW0 != null ? crW1 - crW0 : null,
-      photoChanged: lastChange && lastChange.date >= days[0] ? lastChange.date : null, lastPhotoChange: lastChange?.date,
-    };
+      photoChanged: lastCh && lastCh.date >= days[0] ? lastCh.date : null,
+    });
   });
 }
+function filtered(C) {
+  const all = rows(C), q = $('#q').value.trim().toLowerCase();
+  let list = all.filter(r => (!GROUP || r.group === GROUP) && (!q || [r.nm, r.card.vendorCode, r.card.title, r.name.main].join(' ').toLowerCase().includes(q)));
+  if ($('#onlyActive').checked && list.some(r => r.open || r.orders || r.stock || r.spend || r.retail)) list = list.filter(r => r.open || r.orders || r.stock || r.spend || r.retail);
+  return { all, list, whole: !GROUP && !q };
+}
+function totals(list, C, whole) {
+  const T = {}; const keys = ['open', 'cart', 'fOrder', 'fOrderSum', 'buyout', 'buyoutSum', 'orders', 'ordersSum', 'views', 'clicks', 'spend', 'atbs', 'adOrders', 'adSum', 'retail', 'forPay', 'logistics', 'other', 'qty', 'stock', 'toClient', 'today', 'yesterday', 'prevOrdersSum', 'prevSpend', 'prevOpen'];
+  for (const k of keys) T[k] = list.reduce((s, r) => s + (r[k] || 0), 0);
+  T.revenue = list.reduce((s, r) => s + (r.revenue || 0), 0);
+  const withM = list.filter(r => r.margin != null);
+  T.margin = withM.length ? withM.reduce((s, r) => s + r.margin, 0) : null;
+  T.prevMargin = list.some(r => r.prevMargin != null) ? list.reduce((s, r) => s + (r.prevMargin || 0), 0) : null;
+  if (whole && T.margin != null) { const u = calc(C, '0', periodDays().days); T.cabinetCosts = u.other + u.logistics; T.margin -= T.cabinetCosts; }
+  T.noCost = list.filter(r => r.cost == null && (r.orders || r.retail)).length;
+  T.marginPct = T.margin != null && T.revenue ? T.margin / T.revenue * 100 : null;
+  T.drr = pct(T.spend, T.ordersSum); T.buyPct = pct(T.buyout, T.fOrder);
+  T.ctr = pct(T.clicks, T.views); T.cpc = T.clicks ? T.spend / T.clicks : null; T.cpo = T.adOrders ? T.spend / T.adOrders : null;
+  T.cr1 = pct(T.cart, T.open); T.crAll = pct(T.fOrder, T.open);
+  return T;
+}
 
-// ---------- отрисовка ----------
+// ---------- каркас ----------
 function init() {
   const names = [...new Set([...(DB.cabinetOrder || []), ...Object.keys(DB.cabinets)])];
   $('#cab').innerHTML = names.map(n => `<option>${esc(n)}</option>`).join('');
-  $('#upd').textContent = 'Обновлено: ' + new Date(DB.updatedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  $('#upd').textContent = 'Обновлено ' + new Date(DB.updatedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const m = location.hostname.match(/^([^.]+)\.github\.io$/), repo = location.pathname.split('/')[1];
-  if (m && repo) $('#refresh').href = `https://github.com/${m[1]}/${repo}/actions/workflows/update.yml`; else $('#refresh').style.display = 'none';
-  for (const id of ['#cab', '#per', '#onlyActive']) $(id).onchange = render;
+  if (m && repo) $('#refresh').href = `https://github.com/${m[1]}/${repo}/actions/workflows/update.yml`; else $('#refresh').classList.add('hide');
+  $('#tax').value = store.get('wbtax') ?? 7;
+  $('#tax').oninput = () => { store.set('wbtax', $('#tax').value); render(); };
+  $('#pm').innerHTML = Object.entries(PM).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('');
+  $('#pm').value = 'orders';
+  for (const id of ['#per', '#onlyActive', '#pm']) $(id).onchange = render;
+  $('#cab').onchange = () => { GROUP = ''; render(); };
   $('#q').oninput = render;
-  $('#pm').onchange = render;
+  document.querySelectorAll('.tab').forEach(b => b.onclick = () => { TAB = b.dataset.t; document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b)); render(); });
   $('#pcopy').onclick = async () => { try { await navigator.clipboard.writeText(PIVOT_TSV); $('#pmsg').textContent = 'Скопировано — вставьте в таблицу (Ctrl+V)'; } catch { $('#pmsg').textContent = 'Не удалось скопировать'; } };
   render();
 }
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const delta = (cur, prev, unit = '%') => {
-  if (prev == null || cur == null) return '';
-  if (unit === 'pp') { const d = cur - prev; return `<small class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)} п.п.</small>`; }
-  if (!prev) return ''; const d = (cur - prev) / prev * 100;
-  return `<small class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(0)}% к пред. периоду</small>`;
-};
-
 function render() {
-  const C = DB.cabinets[$('#cab').value]; const per = +$('#per').value;
-  const R = rows(C, per);
+  const C = DB.cabinets[$('#cab').value];
+  // группы товаров
+  const counts = {}; for (const nm of nmList(C)) { const g = groupOf(C, nm); counts[g] = (counts[g] || 0) + 1; }
+  $('#groups').innerHTML = [['', 'Все товары', nmList(C).length], ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([g, n]) => [g, g, n])]
+    .map(([g, label, n]) => `<button class="chip ${GROUP === g ? 'on' : ''}" data-g="${esc(g)}">${esc(label)} <span class="mute">${n}</span></button>`).join('');
+  document.querySelectorAll('.chip').forEach(b => b.onclick = () => { GROUP = b.dataset.g; render(); });
+  for (const t of ['overview', 'goods', 'ads', 'days']) $('#t-' + t).classList.toggle('hide', t !== TAB);
+
+  const { list, whole } = filtered(C), T = totals(list, C, whole);
   // заметки
-  const firstDay = Object.values(C.funnel).flatMap(o => Object.keys(o)).sort()[0];
   let notes = '';
-  if (C.errors?.length) notes += `<div class="note"><b>Не всё загрузилось при последнем обновлении:</b><br>${C.errors.map(esc).join('<br>')}</div>`;
-  if (firstDay && firstDay > addDays(mskDay(), -per + 1)) notes += `<div class="note">История воронки есть с ${ddmm(firstDay)}: WB отдаёт по API только последние 7 дней, дальше сервис копит её сам каждый день.</div>`;
+  if (C.errors?.length) notes += `<div class="note"><b>Не всё загрузилось при последнем обновлении</b> — догрузится в следующие запуски:<br>${C.errors.map(esc).join('<br>')}</div>`;
+  if (T.noCost) notes += `<div class="note">У ${T.noCost} товаров с продажами нет себестоимости в таблице — маржа по ним не считается.</div>`;
   $('#notes').innerHTML = notes;
 
-  // итоги
-  const T = k => R.reduce((a, r) => a + (r[k] || 0), 0);
-  const open = T('open'), cart = T('cart'), order = T('order'), buyout = T('buyout'), orders = T('orders'), sum = T('ordersSum');
-  const openP = T('openPrev'), ordersP = T('ordersPrev');
-  const stock = T('stock'), toCl = T('toClient');
-  const kp = [
-    ['Переходы в карточку', fmt(open), delta(open, openP)],
-    ['Добавления в корзину', fmt(cart), `<small class="mute">CR в корзину ${fp(pct(cart, open))}</small>`],
-    ['Заказы, шт', fmt(orders), delta(orders, ordersP)],
-    ['Заказы, ₽', rub(sum), `<small class="mute">ср. чек ${rub(orders ? sum / orders : 0)}</small>`],
-    ['Конверсия в заказ', fp(pct(order, open)), `<small class="mute">из корзины ${fp(pct(order, cart))}</small>`],
-    ['Остаток на складах', fmt(stock), `<small class="mute">в пути к клиенту ${fmt(toCl)}</small>`],
-    ['Заказы сегодня', fmt(T('today')), `<small class="mute">вчера ${fmt(T('yesterday'))}</small>`],
-  ];
-  $('#kpis').innerHTML = kp.map(([a, b, c]) => `<div class="kpi"><span class="mute">${a}</span><b>${b}</b>${c}</div>`).join('');
+  if (TAB === 'overview') renderOverview(C, list, T);
+  if (TAB === 'goods') renderGoods(C, list, T);
+  if (TAB === 'ads') renderAds(C, list, T);
+  if (TAB === 'days') renderPivot(C, list);
+}
+const delta = (cur, prev) => { if (cur == null || prev == null || !prev) return ''; const d = (cur - prev) / Math.abs(prev) * 100; return `<small class="${cls(d)}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(0)}% к пред. периоду</small>`; };
+const kpi = (label, value, sub = '') => `<div class="kpi"><span class="mute">${label}</span><b>${value}</b>${sub}</div>`;
 
-  // воронка
-  const steps = [['Переходы', open], ['Корзина', cart], ['Заказы', order], ['Выкупы', buyout]];
-  const mx = Math.max(open, 1);
+// ---------- Обзор ----------
+function renderOverview(C, list, T) {
+  $('#kpis').innerHTML = [
+    kpi('Заказы', rub(T.ordersSum), `<small class="mute">${fmt(T.orders)} шт · сегодня ${fmt(T.today)}, вчера ${fmt(T.yesterday)}</small><br>${delta(T.ordersSum, T.prevOrdersSum)}`),
+    kpi('Выручка (выкупы)', rub(T.revenue), `<small class="mute">% выкупа ${fp(T.buyPct)}</small>`),
+    kpi('Маржа', T.margin == null ? '—' : rub(T.margin), `<small class="${cls(T.margin)}">${fp(T.marginPct)} от выручки</small>${T.prevMargin != null ? '<br>' + delta(T.margin, T.prevMargin) : ''}`),
+    kpi('Реклама', rub(T.spend), `<small class="mute">ДРР ${fp(T.drr)} от заказов</small><br>${delta(T.spend, T.prevSpend)}`),
+    kpi('Конверсия в заказ', fp(T.crAll), `<small class="mute">в корзину ${fp(T.cr1)} · переходов ${fmt(T.open)}</small>`),
+    kpi('Остаток', fmt(T.stock) + ' шт', `<small class="mute">в пути к клиенту ${fmt(T.toClient)}</small>`),
+  ].join('');
+  const steps = [['Переходы', T.open], ['Корзина', T.cart], ['Заказы', T.fOrder], ['Выкупы', T.buyout]], mx = Math.max(T.open, 1);
   $('#funnel').innerHTML = steps.map(([n, v], i) => (i ? `<div class="farrow">→<b>${fp(pct(v, steps[i - 1][1]))}</b>конверсия</div>` : '') +
     `<div class="fstep"><div class="fbar" style="width:${Math.max(25, v / mx * 100)}%"><b>${fmt(v)}</b></div><div class="mute">${n}</div></div>`).join('');
-
-  // график по дням
-  const days = range(mskDay(), Math.max(per, 7));
-  const byDay = k => days.map(d => nmList(C).reduce((a, nm) => a + ((C.funnel[nm] || {})[d]?.[k] || 0), 0));
-  const ordDay = days.map(d => nmList(C).reduce((a, nm) => a + ((C.orders[nm] || {})[d]?.count || 0), 0));
-  const op = byDay('open'), ca = byDay('cart'), orf = byDay('order');
-  drawChart('chartAll', days.map(ddmm), [
-    { label: 'Переходы', data: op, yAxisID: 'y' }, { label: 'Корзины', data: ca, yAxisID: 'y' },
-    { label: 'Заказы (лента)', data: ordDay, yAxisID: 'y1' },
-    { label: 'CR в заказ, %', data: op.map((v, i) => v ? +(orf[i] / v * 100).toFixed(2) : null), yAxisID: 'y2', borderDash: [4, 4] },
-  ]);
-
-  // таблица
-  const q = $('#q').value.trim().toLowerCase();
-  let list = R.filter(r => !q || [r.nm, r.card.vendorCode, r.card.title].join(' ').toLowerCase().includes(q));
-  if ($('#onlyActive').checked && R.some(r => r.open || r.orders || r.stock)) list = list.filter(r => r.open || r.orders || r.stock);
-  list.sort((a, b) => ((a[sortKey] ?? -1e9) > (b[sortKey] ?? -1e9) ? 1 : -1) * sortDir);
-  const cols = [
-    ['photo', 'Фото', 'l'], ['vc', 'Товар', 'l'], ['open', 'Переходы'], ['cart', 'Корзина'], ['cr1', 'CR корзина'], ['order', 'Заказы (воронка)'],
-    ['cr2', 'CR корз.→заказ'], ['crAll', 'CR в заказ'], ['crDelta', 'Δ CR нед/нед'], ['orders', 'Заказы, шт'], ['ordersSum', 'Заказы, ₽'],
-    ['today', 'Сегодня'], ['yesterday', 'Вчера'], ['buyPct', '% выкупа'], ['stock', 'Остаток'], ['daysLeft', 'Хватит, дн'],
-  ];
-  $('#tbl').innerHTML = `<thead><tr>${cols.map(([k, n, c]) => `<th class="${c || ''}" data-k="${k}">${n}${sortKey === k ? (sortDir < 0 ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead><tbody>` +
-    list.map(r => `<tr class="row" data-nm="${r.nm}">
-      <td class="l">${r.photo ? `<img class="thumb" loading="lazy" src="${esc(r.photo)}">` : ''}</td>
-      <td class="l"><b>${esc(r.card.vendorCode || r.nm)}</b><br><span class="mute">${esc(r.card.title || '')} · ${r.nm}</span>
-        ${r.photoChanged ? `<br><span class="badge">новое фото ${ddmm(r.photoChanged)}</span>` : ''}
-        ${r.stock === 0 ? `<br><span class="badge red">нет в наличии</span>` : r.daysLeft != null && r.daysLeft < 14 ? `<br><span class="badge orange">остатка на ${Math.floor(r.daysLeft)} дн.</span>` : ''}</td>
-      <td>${fmt(r.open)}</td><td>${fmt(r.cart)}</td><td>${fp(r.cr1)}</td><td>${fmt(r.order)}</td><td>${fp(r.cr2)}</td><td><b>${fp(r.crAll)}</b></td>
-      <td class="${r.crDelta > 0 ? 'up' : r.crDelta < 0 ? 'down' : ''}">${r.crDelta == null ? '—' : (r.crDelta > 0 ? '+' : '') + r.crDelta.toFixed(1)}</td>
-      <td><b>${fmt(r.orders)}</b></td><td>${rub(r.ordersSum)}</td><td>${fmt(r.today)}</td><td>${fmt(r.yesterday)}</td><td>${fp(r.buyPct)}</td>
-      <td>${r.stock == null ? '—' : fmt(r.stock)}</td><td>${r.daysLeft == null ? '—' : Math.floor(r.daysLeft)}</td></tr>`).join('') + '</tbody>';
-  document.querySelectorAll('#tbl th').forEach(th => th.onclick = () => { const k = th.dataset.k; if (k === 'photo') return; sortDir = sortKey === k ? -sortDir : -1; sortKey = k === 'vc' ? 'nm' : k; render(); });
-  document.querySelectorAll('#tbl tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm));
-  pivot(C, list, per);
+  const days = range(mskDay(), Math.max(periodDays().days.length, 7));
+  const daySum = (fn) => days.map(d => list.reduce((s, r) => s + (fn(r.nm, d) || 0), 0));
+  const oSum = daySum((nm, d) => (C.orders[nm] || {})[d]?.sum || (C.funnel[nm] || {})[d]?.orderSum);
+  const sp = daySum((nm, d) => ((C.ads || {})[nm] || {})[d]?.sum);
+  const mg = days.map(d => { const ms = list.map(r => calc(C, r.nm, [d]).margin).filter(v => v != null); return ms.length ? Math.round(ms.reduce((a, b) => a + b, 0)) : null; });
+  drawChart('chMoney', days.map(ddmm), [{ label: 'Заказы, ₽', data: oSum, yAxisID: 'y' }, { label: 'Реклама, ₽', data: sp, yAxisID: 'y' }, { label: 'Маржа, ₽', data: mg, yAxisID: 'y' }]);
+  const op = daySum((nm, d) => (C.funnel[nm] || {})[d]?.open), ca = daySum((nm, d) => (C.funnel[nm] || {})[d]?.cart), or = daySum((nm, d) => (C.funnel[nm] || {})[d]?.order);
+  drawChart('chFunnel', days.map(ddmm), [{ label: 'Переходы', data: op, yAxisID: 'y' }, { label: 'Корзины', data: ca, yAxisID: 'y1' }, { label: 'CR в заказ, %', data: op.map((v, i) => v ? +(or[i] / v * 100).toFixed(2) : null), yAxisID: 'y2', borderDash: [4, 4] }]);
+  const wm = list.filter(r => r.margin != null).sort((a, b) => b.margin - a.margin);
+  const mini = (arr, title) => `<div class="mute" style="margin-bottom:6px">${title}</div><table><tbody>${arr.map(r => `<tr class="row" data-nm="${r.nm}"><td class="l">${esc(r.name.main)}</td><td class="${cls(r.margin)}">${rub(r.margin)}</td><td>${fp(r.marginPct)}</td></tr>`).join('') || '<tr><td class="l mute">нет данных — нужен финансовый отчёт и себестоимость</td></tr>'}</tbody></table>`;
+  $('#topGood').innerHTML = mini(wm.slice(0, 5), 'Больше всего маржи');
+  $('#topBad').innerHTML = mini(wm.slice(-5).reverse().filter(r => !wm.slice(0, 5).includes(r)), 'Меньше всего маржи');
+  bindRows('#t-overview');
 }
 
-// ---------- сводка по артикулам по дням ----------
-let PIVOT_TSV = '';
-function cellVals(C, nm, d) {
-  const x = (C.funnel[nm] || {})[d], y = (C.orders[nm] || {})[d], s = (C.stocks[nm] || {})[d];
-  return { open: x?.open, cart: x?.cart, cr1: x && x.open ? x.cart / x.open * 100 : null, order: y ? y.count : x?.order,
-    cr: x && x.open ? x.order / x.open * 100 : null, stock: s?.qty, photo: (C.photoHistory[nm] || []).some(p => p.date === d && !p.first) };
+// ---------- Товары ----------
+const GCOLS = [
+  ['Воронка', [['open', 'Переходы', fmt], ['cr1', 'В корзину', fp], ['crAll', 'CR в заказ', fp], ['crDelta', 'Δ CR нед.', v => v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1)]]],
+  ['Заказы', [['orders', 'шт', fmt], ['ordersSum', '₽', rub]]],
+  ['Выкуп', [['buyPct', '% выкупа', fp], ['revenue', 'Выручка', rub]]],
+  ['Реклама', [['spend', 'Расход', rub], ['drr', 'ДРР', fp]]],
+  ['Экономика', [['cost', 'С/С, шт', rub], ['margin', 'Маржа', rub], ['marginPct', 'Маржа %', fp]]],
+  ['Склад', [['stock', 'Остаток', fmt], ['daysLeft', 'Хватит, дн', v => v == null ? '—' : Math.floor(v)]]],
+];
+function sortList(list, key, dir) { return [...list].sort((a, b) => ((a[key] ?? -1e15) > (b[key] ?? -1e15) ? 1 : -1) * dir); }
+function goodCell(r) {
+  return `<td class="l" style="min-width:230px"><div style="display:flex;gap:8px">${r.photo ? `<img class="thumb" loading="lazy" src="${esc(r.photo)}">` : ''}<div><b>${esc(r.name.main)}</b><br><span class="mute">${esc(r.name.sub)}</span>
+    ${r.photoChanged ? `<br><span class="badge">новое фото ${ddmm(r.photoChanged)}</span>` : ''}
+    ${r.stock === 0 ? '<br><span class="badge red">нет в наличии</span>' : r.daysLeft != null && r.daysLeft < 14 ? `<br><span class="badge orange">остатка на ${Math.floor(r.daysLeft)} дн.</span>` : ''}
+    ${r.cost == null && (r.orders || r.retail) ? '<br><span class="badge orange">нет себестоимости</span>' : ''}</div></div></td>`;
+}
+function renderGoods(C, list, T) {
+  const L = sortList(list, sortKey, sortDir);
+  const color = { crDelta: 1, margin: 1, marginPct: 1 };
+  $('#tbl').innerHTML = `<thead><tr class="grp"><th class="l"></th>${GCOLS.map(([g, cs]) => `<th colspan="${cs.length}">${g}</th>`).join('')}</tr>
+    <tr><th class="l" data-k="nm">Товар</th>${GCOLS.map(([, cs]) => cs.map(([k, n], i) => `<th class="${i ? '' : 'gs'}" data-k="${k}">${n}${sortKey === k ? (sortDir < 0 ? ' ↓' : ' ↑') : ''}</th>`).join('')).join('')}</tr></thead>
+    <tbody>${L.map(r => `<tr class="row" data-nm="${r.nm}">${goodCell(r)}${GCOLS.map(([, cs]) => cs.map(([k, , f], i) => `<td class="${i ? '' : 'gs'} ${color[k] ? cls(r[k]) : ''}">${f(r[k])}</td>`).join('')).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><td class="l">Итого: ${L.length} товаров</td>${GCOLS.map(([, cs]) => cs.map(([k, , f], i) => `<td class="${i ? '' : 'gs'}">${['cost', 'daysLeft', 'crDelta'].includes(k) ? '' : k === 'cr1' ? fp(T.cr1) : k === 'crAll' ? fp(T.crAll) : f(T[k])}</td>`).join('')).join('')}</tr></tfoot>`;
+  document.querySelectorAll('#tbl thead tr:not(.grp) th').forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : -1; sortKey = k; render(); });
+  bindRows('#tbl');
+}
+
+// ---------- Реклама ----------
+const ACOLS = [['views', 'Показы', fmt], ['clicks', 'Клики', fmt], ['ctr', 'CTR', fp], ['cpc', 'CPC', rub], ['spend', 'Расход', rub], ['atbs', 'Корзины', fmt], ['adOrders', 'Заказы с рекламы', fmt], ['adSum', 'Сумма заказов с рекламы', rub], ['cpo', 'Цена заказа', rub], ['ordersSum', 'Все заказы, ₽', rub], ['drr', 'ДРР', fp]];
+function renderAds(C, list, T) {
+  $('#adKpis').innerHTML = [
+    kpi('Расход на рекламу', rub(T.spend), delta(T.spend, T.prevSpend)),
+    kpi('ДРР по кабинету', fp(T.drr), '<small class="mute">расход / все заказы, ₽</small>'),
+    kpi('Показы и клики', fmt(T.views), `<small class="mute">кликов ${fmt(T.clicks)} · CTR ${fp(T.ctr)}</small>`),
+    kpi('Цена клика', rub(T.cpc), ''),
+    kpi('Заказы с рекламы', fmt(T.adOrders) + ' шт', `<small class="mute">${rub(T.adSum)} · цена заказа ${rub(T.cpo)}</small>`),
+  ].join('');
+  const L = sortList(list.filter(r => r.spend || r.views), adSort, adDir);
+  $('#adTbl').innerHTML = `<thead><tr><th class="l">Товар</th>${ACOLS.map(([k, n]) => `<th data-k="${k}">${n}${adSort === k ? (adDir < 0 ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead>
+    <tbody>${L.map(r => `<tr class="row" data-nm="${r.nm}">${goodCell(r)}${ACOLS.map(([k, , f]) => `<td>${f(r[k])}</td>`).join('')}</tr>`).join('') || `<tr><td class="l mute" colspan="12">Нет рекламной статистики за период. Если реклама шла — проверьте, что в токене WB есть категория «Продвижение».</td></tr>`}</tbody>
+    <tfoot><tr><td class="l">Итого</td>${ACOLS.map(([k, , f]) => `<td>${f(T[k])}</td>`).join('')}</tr></tfoot>`;
+  document.querySelectorAll('#adTbl thead th[data-k]').forEach(th => th.onclick = () => { const k = th.dataset.k; adDir = adSort === k ? -adDir : -1; adSort = k; render(); });
+  bindRows('#adTbl');
+  const days = periodDays().days, cm = Object.entries(C.adCmp || {}).map(([id, h]) => { const s = { id, views: 0, clicks: 0, sum: 0, orders: 0, sumPrice: 0 }; for (const d of days) { const x = h[d]; if (x) { s.views += x.views; s.clicks += x.clicks; s.sum += x.sum; s.orders += x.orders; s.sumPrice += x.sumPrice; } } return s; }).filter(s => s.sum || s.views).sort((a, b) => b.sum - a.sum);
+  $('#cmpTbl').innerHTML = `<thead><tr><th class="l">Кампания</th><th>Показы</th><th>Клики</th><th>CTR</th><th>Расход</th><th>Заказы</th><th>Сумма заказов</th><th>ДРР кампании</th></tr></thead><tbody>${cm.map(s => `<tr><td class="l"><a href="https://cmp.wildberries.ru/campaigns/edit/${s.id}" target="_blank" rel="noopener">№ ${s.id}</a></td><td>${fmt(s.views)}</td><td>${fmt(s.clicks)}</td><td>${fp(pct(s.clicks, s.views))}</td><td>${rub(s.sum)}</td><td>${fmt(s.orders)}</td><td>${rub(s.sumPrice)}</td><td>${fp(pct(s.sum, s.sumPrice))}</td></tr>`).join('') || '<tr><td class="l mute" colspan="8">Нет данных за период</td></tr>'}</tbody>`;
+}
+
+// ---------- По дням ----------
+function dayVals(C, nm, d) {
+  const s = calc(C, nm, [d]), st = (C.stocks[nm] || {})[d];
+  return Object.assign(s, { stock: st ? st.qty : null, photo: (C.photoHistory[nm] || []).some(p => p.date === d && !p.first) });
 }
 const PM = {
-  open: ['Переходы', v => fmt(v.open)],
-  cart: ['Корзина, шт / %', v => v.cart == null ? '—' : fmt(v.cart) + ' / ' + fp(v.cr1)],
-  order: ['Заказы', v => fmt(v.order)],
-  cr: ['CR в заказ', v => fp(v.cr)],
-  stock: ['Остаток', v => fmt(v.stock)],
+  orders: ['Заказы, шт', v => fmt(v.orders)], ordersSum: ['Заказы, ₽', v => rub(v.ordersSum)], open: ['Переходы', v => fmt(v.open)],
+  cart: ['Корзина, шт / %', v => v.cart ? fmt(v.cart) + ' / ' + fp(v.cr1) : '—'], crAll: ['CR в заказ', v => fp(v.crAll)],
+  spend: ['Реклама, ₽', v => rub(v.spend)], drr: ['ДРР', v => fp(v.drr)], revenue: ['Выручка, ₽', v => rub(v.revenue)],
+  margin: ['Маржа, ₽', v => rub(v.margin)], stock: ['Остаток', v => fmt(v.stock)],
+  all: ['Все показатели', null],
 };
-function pivot(C, list, per) {
-  const days = range(mskDay(), Math.min(Math.max(per, 7), 31));
-  const keys = $('#pm').value === 'all' ? Object.keys(PM) : [$('#pm').value];
+function renderPivot(C, list) {
+  const days = range(mskDay(), Math.min(Math.max(periodDays().days.length, 7), 31));
+  const keys = $('#pm').value === 'all' ? Object.keys(PM).filter(k => k !== 'all') : [$('#pm').value];
+  const L = sortList(list, sortKey, sortDir);
   let html = `<thead><tr><th class="l">Товар</th><th class="l">Показатель</th>${days.map(d => `<th>${ddmm(d)}</th>`).join('')}</tr></thead><tbody>`;
-  const tsv = [['Артикул', 'Показатель', ...days.map(ddmm)].join('\t')];
-  for (const r of list) {
-    const vals = days.map(d => cellVals(C, r.nm, d));
+  const tsv = [['Артикул', 'Артикул WB', 'Показатель', ...days.map(ddmm)].join('\t')];
+  for (const r of L) {
+    const vals = days.map(d => dayVals(C, r.nm, d));
     keys.forEach((k, i) => {
       const cells = vals.map(PM[k][1]);
-      html += `<tr>${i === 0 ? `<td class="l" rowspan="${keys.length}"><b>${esc(r.card.vendorCode || r.nm)}</b><br><span class="mute">${r.nm}</span></td>` : ''}<td class="l mute">${PM[k][0]}</td>${cells.map((c, j) => `<td>${c}${k === keys[0] && vals[j].photo ? ' <span class="badge">фото</span>' : ''}</td>`).join('')}</tr>`;
-      tsv.push([r.card.vendorCode || r.nm, PM[k][0], ...cells].join('\t'));
+      html += `<tr>${i === 0 ? `<td class="l" rowspan="${keys.length}"><b>${esc(r.name.main)}</b><br><span class="mute">${r.nm}</span></td>` : ''}<td class="l mute">${PM[k][0]}</td>${cells.map((c, j) => `<td>${c}${i === 0 && vals[j].photo ? ' <span class="badge">фото</span>' : ''}</td>`).join('')}</tr>`;
+      tsv.push([r.name.main, r.nm, PM[k][0], ...cells].join('\t'));
     });
   }
   $('#pivot').innerHTML = html + '</tbody>';
   PIVOT_TSV = tsv.join('\n');
 }
 
+// ---------- графики ----------
 function drawChart(id, labels, sets) {
   charts[id]?.destroy();
-  const colors = ['#7b2cbf', '#c77dff', '#1a7f4b', '#e07a00', '#2b6cb0'];
+  const colors = ['#7b2cbf', '#e07a00', '#1a7f4b', '#2b6cb0', '#c77dff'];
+  const ax = k => sets.some(s => s.yAxisID === k);
   charts[id] = new Chart(document.getElementById(id), {
     type: 'line',
     data: { labels, datasets: sets.map((s, i) => ({ tension: .3, pointRadius: 2, borderWidth: 2, borderColor: colors[i], backgroundColor: colors[i], spanGaps: true, ...s })) },
     options: { interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom' } },
-      scales: { y: { beginAtZero: true, position: 'left' }, y1: { beginAtZero: true, position: 'right', grid: { display: false }, display: sets.some(s => s.yAxisID === 'y1') },
-        y2: { beginAtZero: true, position: 'right', grid: { display: false }, display: sets.some(s => s.yAxisID === 'y2'), ticks: { callback: v => v + '%' } } } },
+      scales: { y: { position: 'left' }, y1: { beginAtZero: true, position: 'right', grid: { display: false }, display: ax('y1') },
+        y2: { beginAtZero: true, position: 'right', grid: { display: false }, display: ax('y2'), ticks: { callback: v => v + '%' } } } },
   });
 }
 
+// ---------- карточка товара ----------
+function bindRows(scope) { document.querySelectorAll(scope + ' tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm)); }
 function detail(nm) {
-  const C = DB.cabinets[$('#cab').value]; const card = C.cards[nm] || {};
-  const per = Math.max(+$('#per').value, 14), days = range(mskDay(), per);
-  const f = C.funnel[nm] || {}, o = C.orders[nm] || {}, st = C.stocks[nm] || {};
-  const ph = C.photoHistory[nm] || [];
+  const C = DB.cabinets[$('#cab').value]; const card = C.cards[nm] || {}, nmx = nameOf(C, nm);
+  const days = range(mskDay(), Math.max(periodDays().days.length, 14));
+  const ph = C.photoHistory[nm] || [], s = calc(C, nm, periodDays().days);
   const wh = Object.entries(C.stockWh[nm] || {}).sort((a, b) => b[1] - a[1]);
+  const V = days.map(d => dayVals(C, nm, d));
   $('#mbody').innerHTML = `
-    <h2 style="margin:0 30px 4px 0">${esc(card.vendorCode || nm)} <span class="mute" style="font-weight:400">· ${nm}</span></h2>
-    <div class="mute">${esc(card.title || '')} ${card.brand ? '· ' + esc(card.brand) : ''} ${card.subject ? '· ' + esc(card.subject) : ''}
-      · <a href="https://www.wildberries.ru/catalog/${nm}/detail.aspx" target="_blank" rel="noopener">открыть на WB ↗</a></div>
+    <h2 style="margin:0 30px 4px 0">${esc(nmx.main)}</h2>
+    <div class="mute">${esc(nmx.sub)} · <a href="https://www.wildberries.ru/catalog/${nm}/detail.aspx" target="_blank" rel="noopener">открыть на WB ↗</a></div>
+    <div class="kpis" style="margin-top:12px">
+      ${kpi('Заказы', rub(s.ordersSum), `<small class="mute">${fmt(s.orders)} шт</small>`)}
+      ${kpi('Выручка', rub(s.revenue), `<small class="mute">% выкупа ${fp(s.buyPct)}</small>`)}
+      ${kpi('Маржа', rub(s.margin), `<small class="${cls(s.margin)}">${fp(s.marginPct)}</small> <small class="mute">· с/с ${rub(s.cost)}</small>`)}
+      ${kpi('Реклама', rub(s.spend), `<small class="mute">ДРР ${fp(s.drr)} · CTR ${fp(s.ctr)}</small>`)}
+      ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
+    </div>
+    ${s.hasFin ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама ${rub(s.spend)} − налог ${rub(s.tax)}</div>` : ''}
     <h3>Главное фото по дням</h3>
-    <div class="photos">${ph.length ? ph.map((p, i) => `<figure class="${i === ph.length - 1 ? 'cur' : ''}"><a href="${esc(p.url)}" target="_blank"><img src="${esc(p.thumb || p.url)}" loading="lazy"></a>
-      <figcaption>${i === 0 ? 'с ' : 'смена '}${ddmm(p.date)}<br><span class="mute">${p.count || ''} фото</span></figcaption></figure>`).join('') : '<span class="mute">нет данных</span>'}</div>
+    <div class="photos">${ph.length ? ph.map((p, i) => `<figure class="${i === ph.length - 1 ? 'cur' : ''}"><a href="${esc(p.url)}" target="_blank"><img src="${esc(p.thumb || p.url)}" loading="lazy"></a><figcaption>${i === 0 ? 'с ' : 'смена '}${ddmm(p.date)}<br><span class="mute">${p.count || ''} фото</span></figcaption></figure>`).join('') : '<span class="mute">нет данных</span>'}</div>
     <div class="grid2" style="margin-top:12px">
       <div><h3>Воронка по дням</h3><canvas id="chF" height="170"></canvas></div>
-      <div><h3>Заказы и остаток</h3><canvas id="chS" height="170"></canvas></div>
+      <div><h3>Заказы, реклама, остаток</h3><canvas id="chS" height="170"></canvas></div>
     </div>
     <h3>По дням</h3>
-    <div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>CR корзина</th><th>Заказы</th><th>CR в заказ</th><th>Выкупы</th><th>Заказы (лента)</th><th>Заказы, ₽</th><th>Остаток</th></tr></thead><tbody>
-    ${[...days].reverse().map(d => { const x = f[d] || {}, y = o[d] || {}, s = st[d];
-      return `<tr><td class="l">${ddmm(d)}${ph.some(p => p.date === d && !p.first) ? ' <span class="badge">фото</span>' : ''}</td><td>${fmt(x.open)}</td><td>${fmt(x.cart)}</td><td>${fp(pct(x.cart, x.open))}</td><td>${fmt(x.order)}</td><td>${fp(pct(x.order, x.open))}</td><td>${fmt(x.buyout)}</td><td>${fmt(y.count)}</td><td>${y.sum ? rub(y.sum) : '—'}</td><td>${s ? fmt(s.qty) : '—'}</td></tr>`; }).join('')}
+    <div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>CR в заказ</th><th>Заказы</th><th>Заказы, ₽</th><th>Выкупы</th><th>Выручка</th><th>Реклама</th><th>ДРР</th><th>Маржа</th><th>Остаток</th></tr></thead><tbody>
+    ${[...days].reverse().map((d, k) => { const v = V[days.length - 1 - k];
+      return `<tr><td class="l">${ddmm(d)}${v.photo ? ' <span class="badge">фото</span>' : ''}</td><td>${fmt(v.open)}</td><td>${fmt(v.cart)}</td><td>${fp(v.crAll)}</td><td>${fmt(v.orders)}</td><td>${rub(v.ordersSum)}</td><td>${fmt(v.buyout)}</td><td>${rub(v.revenue)}</td><td>${rub(v.spend)}</td><td>${fp(v.drr)}</td><td class="${cls(v.margin)}">${rub(v.margin)}</td><td>${fmt(v.stock)}</td></tr>`; }).join('')}
     </tbody></table></div>
     <h3>Остатки по складам</h3>
     ${wh.length ? `<table style="max-width:520px"><tbody>${wh.map(([w, q]) => `<tr><td class="l">${esc(w)}</td><td>${fmt(q)}</td></tr>`).join('')}</tbody></table>` : '<span class="mute">нет остатков</span>'}`;
   $('#modal').classList.add('on');
-  const L = days.map(ddmm), op = days.map(d => f[d]?.open ?? null);
-  drawChart('chF', L, [
-    { label: 'Переходы', data: op, yAxisID: 'y' }, { label: 'Корзины', data: days.map(d => f[d]?.cart ?? null), yAxisID: 'y' },
-    { label: 'Заказы', data: days.map(d => f[d]?.order ?? null), yAxisID: 'y1' },
-    { label: 'CR в заказ, %', data: days.map(d => f[d]?.open ? +(f[d].order / f[d].open * 100).toFixed(2) : null), yAxisID: 'y2', borderDash: [4, 4] },
-  ]);
-  drawChart('chS', L, [
-    { label: 'Заказы (лента)', data: days.map(d => o[d]?.count || 0), yAxisID: 'y' },
-    { label: 'Остаток', data: days.map(d => st[d]?.qty ?? null), yAxisID: 'y1' },
-  ]);
+  const L = days.map(ddmm);
+  drawChart('chF', L, [{ label: 'Переходы', data: V.map(v => v.open || null), yAxisID: 'y' }, { label: 'Корзины', data: V.map(v => v.cart || null), yAxisID: 'y1' }, { label: 'CR в заказ, %', data: V.map(v => v.crAll == null ? null : +v.crAll.toFixed(2)), yAxisID: 'y2', borderDash: [4, 4] }]);
+  drawChart('chS', L, [{ label: 'Заказы, шт', data: V.map(v => v.orders), yAxisID: 'y' }, { label: 'Реклама, ₽', data: V.map(v => v.spend || null), yAxisID: 'y1' }, { label: 'Остаток', data: V.map(v => v.stock), yAxisID: 'y' }]);
 }
 $('#mclose').onclick = () => $('#modal').classList.remove('on');
 $('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').classList.remove('on'); };
