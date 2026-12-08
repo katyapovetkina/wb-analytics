@@ -20,6 +20,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -33,6 +34,7 @@ jobs:
         env:
           WB_TOKENS: ${{ secrets.WB_TOKENS }}
           DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+          COSTS_SHEET: ${{ secrets.COSTS_SHEET }}
         run: node scripts/fetch.mjs
 
       - name: Сохранить зашифрованные данные
