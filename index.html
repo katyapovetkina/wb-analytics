@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>WB аналитика — воронка, заказы, остатки</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--mute:#6e6e73;--line:#e6e4df;--acc:#7b2cbf;--acc2:#c77dff;--good:#1a7f4b;--bad:#c62828;--warn:#b26a00}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:17px;margin:0 12px 0 0}select,input,button{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+button{cursor:pointer}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}a.btn{padding:7px 10px;border-radius:8px;border:1px solid var(--line);text-decoration:none;color:var(--ink);background:#fff}
+.mute{color:var(--mute)}.sp{flex:1}main{padding:16px 18px;max-width:1500px;margin:0 auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}.kpi b{display:block;font-size:22px;margin:2px 0}.kpi small{font-size:12px}
+.up{color:var(--good)}.down{color:var(--bad)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.funnel{display:flex;gap:6px;align-items:stretch}.fstep{flex:1;text-align:center}.fbar{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#fff;border-radius:8px;padding:10px 4px;margin:0 auto;min-width:60px}
+.farrow{align-self:center;font-size:12px;color:var(--mute);text-align:center;min-width:70px}.farrow b{display:block;color:var(--ink);font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{background:#faf9f7;cursor:pointer;user-select:none;font-weight:600;font-size:12px;color:var(--mute)}th:hover{color:var(--ink)}
+td.l,th.l{text-align:left;white-space:normal}tr.row:hover{background:#f3eefa;cursor:pointer}
+.thumb{width:42px;height:56px;object-fit:cover;border-radius:6px;background:#eee;display:block}
+.badge{display:inline-block;font-size:11px;padding:1px 6px;border-radius:10px;background:#f1e6fb;color:var(--acc);margin-top:2px}
+.badge.red{background:#fde8e8;color:var(--bad)}.badge.orange{background:#fff1dc;color:var(--warn)}
+.tablewrap{overflow-x:auto}
+#login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px}
+#login input{width:100%;margin:10px 0}#err{color:var(--bad);min-height:20px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:20;overflow:auto}.modal.on{display:block}
+.mbox{background:var(--card);max-width:1100px;margin:30px auto;border-radius:14px;padding:18px;position:relative}
+.close{position:absolute;right:14px;top:12px;font-size:22px;border:0;background:none}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.grid2{grid-template-columns:1fr}}
+.photos{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}.photos figure{margin:0;text-align:center;font-size:12px}.photos img{width:110px;height:146px;object-fit:cover;border-radius:8px;border:2px solid transparent}
+.photos figure.cur img{border-color:var(--acc)}
+.note{background:#fff8e6;border:1px solid #f3dca5;border-radius:10px;padding:10px 12px;margin-bottom:14px}
+</style>
+</head>
+<body>
+<div id="login">
+  <h2 style="margin-top:0">WB аналитика</h2>
+  <div class="mute">Воронка, главное фото, заказы и остатки. Данные зашифрованы — введите пароль.</div>
+  <input id="pw" type="password" placeholder="Пароль" autofocus>
+  <label class="mute"><input type="checkbox" id="remember" style="width:auto;margin:0 6px 0 0">Запомнить на этом устройстве</label>
+  <div id="err"></div>
+  <button class="pri" id="go" style="width:100%">Открыть</button>
+</div>
+
+<div id="app" style="display:none">
+<header>
+  <h1>WB аналитика</h1>
+  <select id="cab"></select>
+  <select id="per"><option value="1">Сегодня</option><option value="7" selected>7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">90 дней</option></select>
+  <input id="q" placeholder="Поиск: артикул, название" style="min-width:220px">
+  <label class="mute"><input type="checkbox" id="onlyActive" checked> только с движением</label>
+  <span class="sp"></span>
+  <span class="mute" id="upd"></span>
+  <a class="btn" id="refresh" target="_blank" rel="noopener">Обновить сейчас ↗</a>
+  <button id="logout">Выйти</button>
+</header>
+<main>
+  <div id="notes"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="panel"><div class="mute" style="margin-bottom:8px">Воронка за период (все товары)</div><div class="funnel" id="funnel"></div></div>
+  <div class="panel"><canvas id="chartAll" height="80"></canvas></div>
+  <div class="panel tablewrap"><table id="tbl"></table></div>
+</main>
+</div>
+
+<div class="modal" id="modal"><div class="mbox"><button class="close" id="mclose">×</button><div id="mbody"></div></div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt = n => (n == null || isNaN(n)) ? '—' : Math.round(n).toLocaleString('ru-RU');
+const rub = n => fmt(n) + ' ₽';
+const pct = (a, b) => b ? a / b * 100 : null;
+const fp = v => v == null ? '—' : v.toFixed(v < 10 ? 1 : 0) + '%';
+const ddmm = s => s ? s.slice(8, 10) + '.' + s.slice(5, 7) : '';
+const mskDay = (d = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(d);
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const range = (end, n) => Array.from({ length: n }, (_, i) => addDays(end, i - n + 1));
+const isDemo = new URLSearchParams(location.search).has('demo');
+const DATA_URL = isDemo ? 'data/demo.enc.json' : 'data/data.enc.json';
+let DB, sortKey = 'orders', sortDir = -1, charts = {};
+
+// ---------- расшифровка ----------
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function decrypt(enc, password) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(enc.salt), iterations: enc.iter || 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(enc.iv) }, key, b64(enc.data));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function open(password, remember) {
+  $('#err').textContent = 'Загружаю…';
+  try {
+    const r = await fetch(DATA_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('nofile');
+    const enc = await r.json();
+    DB = await decrypt(enc, password);
+  } catch (e) {
+    $('#err').textContent = e.message === 'nofile' ? 'Данных ещё нет: дождитесь первого сбора в GitHub Actions (≈5 минут).' : 'Неверный пароль';
+    localStorage.removeItem('wbpw'); sessionStorage.removeItem('wbpw'); return;
+  }
+  (remember ? localStorage : sessionStorage).setItem('wbpw', password);
+  $('#login').style.display = 'none'; $('#app').style.display = '';
+  init();
+}
+$('#go').onclick = () => open($('#pw').value, $('#remember').checked);
+$('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
+$('#logout').onclick = () => { localStorage.removeItem('wbpw'); sessionStorage.removeItem('wbpw'); location.reload(); };
+const saved = localStorage.getItem('wbpw') || sessionStorage.getItem('wbpw') || (isDemo ? 'demo' : '');
+if (saved) open(saved, !!localStorage.getItem('wbpw'));
+
+// ---------- расчёты ----------
+function sumFunnel(C, nm, days) {
+  const f = C.funnel[nm] || {}, o = C.orders[nm] || {};
+  const s = { open: 0, cart: 0, order: 0, orderSum: 0, buyout: 0, buyoutSum: 0, fOrderDays: 0, oCount: 0, oSum: 0 };
+  for (const d of days) {
+    const x = f[d]; if (x) { s.open += x.open; s.cart += x.cart; s.order += x.order; s.orderSum += x.orderSum; s.buyout += x.buyout; s.buyoutSum += x.buyoutSum; s.fOrderDays++; }
+    const y = o[d]; if (y) { s.oCount += y.count; s.oSum += y.sum; }
+  }
+  return s;
+}
+function lastStock(C, nm) { const h = C.stocks[nm] || {}; const k = Object.keys(h).sort().pop(); return k ? h[k] : null; }
+function nmList(C) { return [...new Set([...Object.keys(C.cards), ...Object.keys(C.funnel), ...Object.keys(C.orders), ...Object.keys(C.stocks)])]; }
+
+function rows(C, per) {
+  const today = mskDay();
+  const days = range(today, per), prev = range(addDays(today, -per), per);
+  const w1 = range(today, 7), w0 = range(addDays(today, -7), 7), d14 = range(today, 14);
+  return nmList(C).map(nm => {
+    const card = C.cards[nm] || {};
+    const s = sumFunnel(C, nm, days), p = sumFunnel(C, nm, prev);
+    const a = sumFunnel(C, nm, w1), b = sumFunnel(C, nm, w0);
+    const st = lastStock(C, nm);
+    const orders = s.oCount || s.order;
+    const avg14 = sumFunnel(C, nm, d14).oCount / 14;
+    const ph = C.photoHistory[nm] || [];
+    const changes = ph.filter(x => !x.first);
+    const lastChange = changes[changes.length - 1];
+    const crW1 = pct(a.order, a.open), crW0 = pct(b.order, b.open);
+    return {
+      nm, card, photo: card.photo || (ph[ph.length - 1] || {}).thumb,
+      open: s.open, cart: s.cart, cr1: pct(s.cart, s.open), order: s.order, cr2: pct(s.order, s.cart), crAll: pct(s.order, s.open),
+      orders, ordersSum: s.oSum || s.orderSum, buyout: s.buyout, buyPct: pct(s.buyout, s.order),
+      ordersPrev: p.oCount || p.order, openPrev: p.open,
+      today: (C.orders[nm] || {})[today]?.count || 0, yesterday: (C.orders[nm] || {})[addDays(today, -1)]?.count || 0,
+      stock: st ? st.qty : null, toClient: st ? st.to : 0, daysLeft: st && avg14 > 0 ? st.qty / avg14 : null,
+      crW1, crDelta: crW1 != null && crW0 != null ? crW1 - crW0 : null,
+      photoChanged: lastChange && lastChange.date >= days[0] ? lastChange.date : null, lastPhotoChange: lastChange?.date,
+    };
+  });
+}
+
+// ---------- отрисовка ----------
+function init() {
+  const names = [...new Set([...(DB.cabinetOrder || []), ...Object.keys(DB.cabinets)])];
+  $('#cab').innerHTML = names.map(n => `<option>${esc(n)}</option>`).join('');
+  $('#upd').textContent = 'Обновлено: ' + new Date(DB.updatedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/), repo = location.pathname.split('/')[1];
+  if (m && repo) $('#refresh').href = `https://github.com/${m[1]}/${repo}/actions/workflows/update.yml`; else $('#refresh').style.display = 'none';
+  for (const id of ['#cab', '#per', '#onlyActive']) $(id).onchange = render;
+  $('#q').oninput = render;
+  render();
+}
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const delta = (cur, prev, unit = '%') => {
+  if (prev == null || cur == null) return '';
+  if (unit === 'pp') { const d = cur - prev; return `<small class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)} п.п.</small>`; }
+  if (!prev) return ''; const d = (cur - prev) / prev * 100;
+  return `<small class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(0)}% к пред. периоду</small>`;
+};
+
+function render() {
+  const C = DB.cabinets[$('#cab').value]; const per = +$('#per').value;
+  const R = rows(C, per);
+  // заметки
+  const firstDay = Object.values(C.funnel).flatMap(o => Object.keys(o)).sort()[0];
+  let notes = '';
+  if (C.errors?.length) notes += `<div class="note"><b>Не всё загрузилось при последнем обновлении:</b><br>${C.errors.map(esc).join('<br>')}</div>`;
+  if (firstDay && firstDay > addDays(mskDay(), -per + 1)) notes += `<div class="note">История воронки есть с ${ddmm(firstDay)}: WB отдаёт по API только последние 7 дней, дальше сервис копит её сам каждый день.</div>`;
+  $('#notes').innerHTML = notes;
+
+  // итоги
+  const T = k => R.reduce((a, r) => a + (r[k] || 0), 0);
+  const open = T('open'), cart = T('cart'), order = T('order'), buyout = T('buyout'), orders = T('orders'), sum = T('ordersSum');
+  const openP = T('openPrev'), ordersP = T('ordersPrev');
+  const stock = T('stock'), toCl = T('toClient');
+  const kp = [
+    ['Переходы в карточку', fmt(open), delta(open, openP)],
+    ['Добавления в корзину', fmt(cart), `<small class="mute">CR в корзину ${fp(pct(cart, open))}</small>`],
+    ['Заказы, шт', fmt(orders), delta(orders, ordersP)],
+    ['Заказы, ₽', rub(sum), `<small class="mute">ср. чек ${rub(orders ? sum / orders : 0)}</small>`],
+    ['Конверсия в заказ', fp(pct(order, open)), `<small class="mute">из корзины ${fp(pct(order, cart))}</small>`],
+    ['Остаток на складах', fmt(stock), `<small class="mute">в пути к клиенту ${fmt(toCl)}</small>`],
+    ['Заказы сегодня', fmt(T('today')), `<small class="mute">вчера ${fmt(T('yesterday'))}</small>`],
+  ];
+  $('#kpis').innerHTML = kp.map(([a, b, c]) => `<div class="kpi"><span class="mute">${a}</span><b>${b}</b>${c}</div>`).join('');
+
+  // воронка
+  const steps = [['Переходы', open], ['Корзина', cart], ['Заказы', order], ['Выкупы', buyout]];
+  const mx = Math.max(open, 1);
+  $('#funnel').innerHTML = steps.map(([n, v], i) => (i ? `<div class="farrow">→<b>${fp(pct(v, steps[i - 1][1]))}</b>конверсия</div>` : '') +
+    `<div class="fstep"><div class="fbar" style="width:${Math.max(25, v / mx * 100)}%"><b>${fmt(v)}</b></div><div class="mute">${n}</div></div>`).join('');
+
+  // график по дням
+  const days = range(mskDay(), Math.max(per, 7));
+  const byDay = k => days.map(d => nmList(C).reduce((a, nm) => a + ((C.funnel[nm] || {})[d]?.[k] || 0), 0));
+  const ordDay = days.map(d => nmList(C).reduce((a, nm) => a + ((C.orders[nm] || {})[d]?.count || 0), 0));
+  const op = byDay('open'), ca = byDay('cart'), orf = byDay('order');
+  drawChart('chartAll', days.map(ddmm), [
+    { label: 'Переходы', data: op, yAxisID: 'y' }, { label: 'Корзины', data: ca, yAxisID: 'y' },
+    { label: 'Заказы (лента)', data: ordDay, yAxisID: 'y1' },
+    { label: 'CR в заказ, %', data: op.map((v, i) => v ? +(orf[i] / v * 100).toFixed(2) : null), yAxisID: 'y2', borderDash: [4, 4] },
+  ]);
+
+  // таблица
+  const q = $('#q').value.trim().toLowerCase();
+  let list = R.filter(r => !q || [r.nm, r.card.vendorCode, r.card.title].join(' ').toLowerCase().includes(q));
+  if ($('#onlyActive').checked) list = list.filter(r => r.open || r.orders || r.stock);
+  list.sort((a, b) => ((a[sortKey] ?? -1e9) > (b[sortKey] ?? -1e9) ? 1 : -1) * sortDir);
+  const cols = [
+    ['photo', 'Фото', 'l'], ['vc', 'Товар', 'l'], ['open', 'Переходы'], ['cart', 'Корзина'], ['cr1', 'CR корзина'], ['order', 'Заказы (воронка)'],
+    ['cr2', 'CR корз.→заказ'], ['crAll', 'CR в заказ'], ['crDelta', 'Δ CR нед/нед'], ['orders', 'Заказы, шт'], ['ordersSum', 'Заказы, ₽'],
+    ['today', 'Сегодня'], ['yesterday', 'Вчера'], ['buyPct', '% выкупа'], ['stock', 'Остаток'], ['daysLeft', 'Хватит, дн'],
+  ];
+  $('#tbl').innerHTML = `<thead><tr>${cols.map(([k, n, c]) => `<th class="${c || ''}" data-k="${k}">${n}${sortKey === k ? (sortDir < 0 ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead><tbody>` +
+    list.map(r => `<tr class="row" data-nm="${r.nm}">
+      <td class="l">${r.photo ? `<img class="thumb" loading="lazy" src="${esc(r.photo)}">` : ''}</td>
+      <td class="l"><b>${esc(r.card.vendorCode || r.nm)}</b><br><span class="mute">${esc(r.card.title || '')} · ${r.nm}</span>
+        ${r.photoChanged ? `<br><span class="badge">новое фото ${ddmm(r.photoChanged)}</span>` : ''}
+        ${r.stock === 0 ? `<br><span class="badge red">нет в наличии</span>` : r.daysLeft != null && r.daysLeft < 14 ? `<br><span class="badge orange">остатка на ${Math.floor(r.daysLeft)} дн.</span>` : ''}</td>
+      <td>${fmt(r.open)}</td><td>${fmt(r.cart)}</td><td>${fp(r.cr1)}</td><td>${fmt(r.order)}</td><td>${fp(r.cr2)}</td><td><b>${fp(r.crAll)}</b></td>
+      <td class="${r.crDelta > 0 ? 'up' : r.crDelta < 0 ? 'down' : ''}">${r.crDelta == null ? '—' : (r.crDelta > 0 ? '+' : '') + r.crDelta.toFixed(1)}</td>
+      <td><b>${fmt(r.orders)}</b></td><td>${rub(r.ordersSum)}</td><td>${fmt(r.today)}</td><td>${fmt(r.yesterday)}</td><td>${fp(r.buyPct)}</td>
+      <td>${r.stock == null ? '—' : fmt(r.stock)}</td><td>${r.daysLeft == null ? '—' : Math.floor(r.daysLeft)}</td></tr>`).join('') + '</tbody>';
+  document.querySelectorAll('#tbl th').forEach(th => th.onclick = () => { const k = th.dataset.k; if (k === 'photo') return; sortDir = sortKey === k ? -sortDir : -1; sortKey = k === 'vc' ? 'nm' : k; render(); });
+  document.querySelectorAll('#tbl tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm));
+}
+
+function drawChart(id, labels, sets) {
+  charts[id]?.destroy();
+  const colors = ['#7b2cbf', '#c77dff', '#1a7f4b', '#e07a00', '#2b6cb0'];
+  charts[id] = new Chart(document.getElementById(id), {
+    type: 'line',
+    data: { labels, datasets: sets.map((s, i) => ({ tension: .3, pointRadius: 2, borderWidth: 2, borderColor: colors[i], backgroundColor: colors[i], spanGaps: true, ...s })) },
+    options: { interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom' } },
+      scales: { y: { beginAtZero: true, position: 'left' }, y1: { beginAtZero: true, position: 'right', grid: { display: false }, display: sets.some(s => s.yAxisID === 'y1') },
+        y2: { beginAtZero: true, position: 'right', grid: { display: false }, display: sets.some(s => s.yAxisID === 'y2'), ticks: { callback: v => v + '%' } } } },
+  });
+}
+
+function detail(nm) {
+  const C = DB.cabinets[$('#cab').value]; const card = C.cards[nm] || {};
+  const per = Math.max(+$('#per').value, 14), days = range(mskDay(), per);
+  const f = C.funnel[nm] || {}, o = C.orders[nm] || {}, st = C.stocks[nm] || {};
+  const ph = C.photoHistory[nm] || [];
+  const wh = Object.entries(C.stockWh[nm] || {}).sort((a, b) => b[1] - a[1]);
+  $('#mbody').innerHTML = `
+    <h2 style="margin:0 30px 4px 0">${esc(card.vendorCode || nm)} <span class="mute" style="font-weight:400">· ${nm}</span></h2>
+    <div class="mute">${esc(card.title || '')} ${card.brand ? '· ' + esc(card.brand) : ''} ${card.subject ? '· ' + esc(card.subject) : ''}
+      · <a href="https://www.wildberries.ru/catalog/${nm}/detail.aspx" target="_blank" rel="noopener">открыть на WB ↗</a></div>
+    <h3>Главное фото по дням</h3>
+    <div class="photos">${ph.length ? ph.map((p, i) => `<figure class="${i === ph.length - 1 ? 'cur' : ''}"><a href="${esc(p.url)}" target="_blank"><img src="${esc(p.thumb || p.url)}" loading="lazy"></a>
+      <figcaption>${i === 0 ? 'с ' : 'смена '}${ddmm(p.date)}<br><span class="mute">${p.count || ''} фото</span></figcaption></figure>`).join('') : '<span class="mute">нет данных</span>'}</div>
+    <div class="grid2" style="margin-top:12px">
+      <div><h3>Воронка по дням</h3><canvas id="chF" height="170"></canvas></div>
+      <div><h3>Заказы и остаток</h3><canvas id="chS" height="170"></canvas></div>
+    </div>
+    <h3>По дням</h3>
+    <div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>CR корзина</th><th>Заказы</th><th>CR в заказ</th><th>Выкупы</th><th>Заказы (лента)</th><th>Заказы, ₽</th><th>Остаток</th></tr></thead><tbody>
+    ${[...days].reverse().map(d => { const x = f[d] || {}, y = o[d] || {}, s = st[d];
+      return `<tr><td class="l">${ddmm(d)}${ph.some(p => p.date === d && !p.first) ? ' <span class="badge">фото</span>' : ''}</td><td>${fmt(x.open)}</td><td>${fmt(x.cart)}</td><td>${fp(pct(x.cart, x.open))}</td><td>${fmt(x.order)}</td><td>${fp(pct(x.order, x.open))}</td><td>${fmt(x.buyout)}</td><td>${fmt(y.count)}</td><td>${y.sum ? rub(y.sum) : '—'}</td><td>${s ? fmt(s.qty) : '—'}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <h3>Остатки по складам</h3>
+    ${wh.length ? `<table style="max-width:520px"><tbody>${wh.map(([w, q]) => `<tr><td class="l">${esc(w)}</td><td>${fmt(q)}</td></tr>`).join('')}</tbody></table>` : '<span class="mute">нет остатков</span>'}`;
+  $('#modal').classList.add('on');
+  const L = days.map(ddmm), op = days.map(d => f[d]?.open ?? null);
+  drawChart('chF', L, [
+    { label: 'Переходы', data: op, yAxisID: 'y' }, { label: 'Корзины', data: days.map(d => f[d]?.cart ?? null), yAxisID: 'y' },
+    { label: 'Заказы', data: days.map(d => f[d]?.order ?? null), yAxisID: 'y1' },
+    { label: 'CR в заказ, %', data: days.map(d => f[d]?.open ? +(f[d].order / f[d].open * 100).toFixed(2) : null), yAxisID: 'y2', borderDash: [4, 4] },
+  ]);
+  drawChart('chS', L, [
+    { label: 'Заказы (лента)', data: days.map(d => o[d]?.count || 0), yAxisID: 'y' },
+    { label: 'Остаток', data: days.map(d => st[d]?.qty ?? null), yAxisID: 'y1' },
+  ]);
+}
+$('#mclose').onclick = () => $('#modal').classList.remove('on');
+$('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').classList.remove('on'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#modal').classList.remove('on'); });
+</script>
+</body>
+</html>
