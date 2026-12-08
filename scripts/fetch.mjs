@@ -1,0 +1,223 @@
+// Сбор данных из API Wildberries и запись зашифрованного файла data/data.enc.json.
+// Запускается GitHub Actions по расписанию. Секреты:
+//   WB_TOKENS          — один или несколько кабинетов, каждый с новой строки: Название=токен
+//                        (можно просто токен — тогда кабинет называется «Кабинет»)
+//   DASHBOARD_PASSWORD — пароль, которым шифруются данные и открывается страница
+import fs from 'node:fs';
+import path from 'node:path';
+import { encrypt, decrypt } from './crypto.mjs';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const OUT = path.join(ROOT, 'data', 'data.enc.json');
+const KEEP_DAYS = 400;
+const TZ = 'Europe/Moscow';
+
+const password = process.env.DASHBOARD_PASSWORD;
+const tokensRaw = process.env.WB_TOKENS || process.env.WB_TOKEN || '';
+if (!password) fail('Не задан секрет DASHBOARD_PASSWORD');
+if (!tokensRaw.trim()) fail('Не задан секрет WB_TOKENS');
+
+const cabinetsCfg = tokensRaw.split(/\r?\n/).map(s => s.trim()).filter(Boolean).map((line, i) => {
+  const eq = line.indexOf('=');
+  // у токена WB нет знака «=» в начале, а название — короткое; разделяем по первому «=», если слева не JWT
+  if (eq > 0 && !line.slice(0, eq).includes('.')) return { name: line.slice(0, eq).trim(), token: line.slice(eq + 1).trim() };
+  return { name: i === 0 ? 'Кабинет' : `Кабинет ${i + 1}`, token: line };
+});
+
+function fail(msg) { console.error('ОШИБКА: ' + msg); process.exit(1); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const day = (d = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: TZ }).format(d); // YYYY-MM-DD по Москве
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const num = (...v) => { for (const x of v) if (x !== undefined && x !== null && x !== '' && !isNaN(+x)) return +x; return 0; };
+
+async function wb(token, url, { method = 'GET', body, tries = 6 } = {}) {
+  for (let a = 1; a <= tries; a++) {
+    const res = await fetch(url, {
+      method,
+      headers: { Authorization: token, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 429 || res.status >= 500) {
+      const wait = num(res.headers.get('x-ratelimit-retry'), res.headers.get('retry-after')) || 20;
+      console.log(`  ${res.status} на ${url.split('?')[0]} — жду ${wait} с (попытка ${a})`);
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const text = await res.text();
+    if (!res.ok) throw Object.assign(new Error(`${res.status} ${url.split('?')[0]}: ${text.slice(0, 300)}`), { status: res.status });
+    return text ? JSON.parse(text) : null;
+  }
+  throw new Error('Превышено число попыток: ' + url);
+}
+
+// ---------- Карточки: название, артикул продавца, главное фото ----------
+async function getCards(token) {
+  const cards = [];
+  let cursor = { limit: 100 };
+  for (let page = 0; page < 200; page++) {
+    const r = await wb(token, 'https://content-api.wildberries.ru/content/v2/get/cards/list', {
+      method: 'POST', body: { settings: { cursor, filter: { withPhoto: -1 } } },
+    });
+    const list = r?.cards || [];
+    cards.push(...list);
+    if (list.length < cursor.limit) break;
+    cursor = { limit: 100, updatedAt: r.cursor.updatedAt, nmID: r.cursor.nmID };
+    await sleep(700);
+  }
+  return cards.map(c => {
+    const p = (c.photos || [])[0] || {};
+    return {
+      nmId: c.nmID, vendorCode: c.vendorCode, title: c.title || '', brand: c.brand || '', subject: c.subjectName || '',
+      photo: p.c246x328 || p.c516x688 || p.big || p.square || '', photoBig: p.big || p.c516x688 || '',
+      photosCount: (c.photos || []).length, photoSet: (c.photos || []).map(x => x.big || x.c516x688 || '').join('|'),
+    };
+  });
+}
+
+// ---------- Воронка по дням (Аналитика, v3) ----------
+async function getFunnel(token, nmIds, start, end) {
+  const out = {}; // nmId -> date -> stats
+  for (let i = 0; i < nmIds.length; i += 20) {
+    const batch = nmIds.slice(i, i + 20);
+    let r;
+    try {
+      r = await wb(token, 'https://seller-analytics-api.wildberries.ru/api/analytics/v3/sales-funnel/products/history', {
+        method: 'POST', body: { selectedPeriod: { start, end }, nmIds: batch, skipDeletedNm: false, aggregationLevel: 'day' },
+      });
+    } catch (e) { console.log('  воронка: ' + e.message); if (e.status === 401 || e.status === 403) return out; continue; }
+    const items = Array.isArray(r) ? r : (r?.data?.products || r?.data || r?.products || []);
+    for (const it of items) {
+      const nm = it.product?.nmId ?? it.nmId ?? it.nmID;
+      const rows = it.history || it.periodStats || it.stats || it.days || [];
+      for (const s of rows) {
+        const d = String(s.date || s.dt || '').slice(0, 10);
+        if (!nm || !d) continue;
+        (out[nm] ||= {})[d] = {
+          open: num(s.openCount, s.openCardCount),
+          cart: num(s.cartCount, s.addToCartCount),
+          order: num(s.orderCount, s.ordersCount),
+          orderSum: num(s.orderSum, s.ordersSumRub),
+          buyout: num(s.buyoutCount, s.buyoutsCount),
+          buyoutSum: num(s.buyoutSum, s.buyoutsSumRub),
+          cancel: num(s.cancelCount, s.cancelsCount),
+        };
+      }
+    }
+    await sleep(21000); // лимит метода — 3 запроса в минуту
+  }
+  return out;
+}
+
+// ---------- Заказы (Статистика) ----------
+async function getOrders(token, fromDate) {
+  const rows = await wb(token, `https://statistics-api.wildberries.ru/api/v1/supplier/orders?dateFrom=${fromDate}T00:00:00&flag=0`);
+  const out = {}; // nmId -> date -> {count,sum,cancel}
+  for (const o of rows || []) {
+    const d = String(o.date).slice(0, 10);
+    const a = ((out[o.nmId] ||= {})[d] ||= { count: 0, sum: 0, cancel: 0 });
+    a.count++; a.sum += num(o.priceWithDisc, o.finishedPrice, o.totalPrice); if (o.isCancel) a.cancel++;
+  }
+  return out;
+}
+
+// ---------- Остатки ----------
+async function getStocks(token) {
+  const byNm = {}; // nmId -> {total, inWayTo, inWayFrom, wh:{name:qty}}
+  const add = (nm, wh, q, to = 0, from = 0) => {
+    const s = (byNm[nm] ||= { total: 0, inWayTo: 0, inWayFrom: 0, wh: {} });
+    s.total += q; s.inWayTo += to; s.inWayFrom += from; if (q) s.wh[wh] = (s.wh[wh] || 0) + q;
+  };
+  try {
+    const rows = await wb(token, 'https://statistics-api.wildberries.ru/api/v1/supplier/stocks?dateFrom=2019-06-20T00:00:00');
+    for (const r of rows || []) add(r.nmId, r.warehouseName, num(r.quantity), num(r.inWayToClient), num(r.inWayFromClient));
+    return byNm;
+  } catch (e) { console.log('  остатки (статистика): ' + e.message + ' — пробую отчёт об остатках на складах'); }
+  // запасной путь: отчёт «Остатки на складах» (асинхронный)
+  const base = 'https://seller-analytics-api.wildberries.ru/api/v1/warehouse_remains';
+  const t = await wb(token, `${base}?groupByNm=true&groupBySa=true`);
+  const id = t?.data?.taskId;
+  for (let i = 0; i < 30; i++) {
+    await sleep(6000);
+    const st = await wb(token, `${base}/tasks/${id}/status`);
+    if (st?.data?.status === 'done') break;
+  }
+  const rows = await wb(token, `${base}/tasks/${id}/download`);
+  for (const r of rows || []) for (const w of r.warehouses || []) {
+    const n = w.warehouseName || '';
+    if (/в пути до получателей/i.test(n)) add(r.nmId, n, 0, num(w.quantity));
+    else if (/в пути возвраты/i.test(n)) add(r.nmId, n, 0, 0, num(w.quantity));
+    else if (/всего находится/i.test(n)) continue;
+    else add(r.nmId, n, num(w.quantity));
+  }
+  return byNm;
+}
+
+// ---------- Сборка ----------
+async function main() {
+  let store = { cabinets: {} };
+  if (fs.existsSync(OUT)) {
+    try { store = decrypt(JSON.parse(fs.readFileSync(OUT, 'utf8')), password); }
+    catch { console.log('Старый файл не расшифровался (сменился пароль?) — начинаю историю заново'); }
+  }
+  const today = day();
+  const cutoff = addDays(today, -KEEP_DAYS);
+
+  for (const cab of cabinetsCfg) {
+    console.log(`\n=== ${cab.name} ===`);
+    const C = (store.cabinets[cab.name] ||= { cards: {}, photoHistory: {}, funnel: {}, orders: {}, stocks: {}, stockWh: {}, errors: [] });
+    C.errors = [];
+    const step = async (label, fn) => { try { await fn(); console.log('  ✓ ' + label); } catch (e) { console.log('  ✗ ' + label + ': ' + e.message); C.errors.push(`${label}: ${e.message.slice(0, 200)}`); } };
+
+    await step('карточки и фото', async () => {
+      const cards = await getCards(cab.token);
+      for (const c of cards) {
+        const prev = C.cards[c.nmId];
+        C.cards[c.nmId] = { vendorCode: c.vendorCode, title: c.title, brand: c.brand, subject: c.subject, photo: c.photo, photoBig: c.photoBig, photosCount: c.photosCount };
+        const h = (C.photoHistory[c.nmId] ||= []);
+        const last = h[h.length - 1];
+        if (!last || last.url !== c.photoBig || last.set !== c.photoSet) {
+          // одинаковый адрес при смене файла бывает у WB, поэтому храним и весь набор фото
+          h.push({ date: today, url: c.photoBig, thumb: c.photo, set: c.photoSet, count: c.photosCount, first: !prev });
+        }
+      }
+    });
+
+    let nmIds = Object.keys(C.cards).map(Number);
+
+    await step('заказы', async () => {
+      const o = await getOrders(cab.token, addDays(today, -29));
+      for (const [nm, days] of Object.entries(o)) Object.assign((C.orders[nm] ||= {}), days);
+      for (const nm of Object.keys(o)) if (!C.cards[nm]) nmIds.push(+nm);
+    });
+
+    await step('остатки', async () => {
+      const s = await getStocks(cab.token);
+      const all = new Set([...Object.keys(C.cards), ...Object.keys(s)]);
+      for (const nm of all) {
+        const v = s[nm] || { total: 0, inWayTo: 0, inWayFrom: 0, wh: {} };
+        (C.stocks[nm] ||= {})[today] = { qty: v.total, to: v.inWayTo, from: v.inWayFrom };
+        C.stockWh[nm] = v.wh;
+      }
+    });
+
+    await step('воронка (переходы, корзины, заказы, выкупы)', async () => {
+      nmIds = [...new Set(nmIds)];
+      const f = await getFunnel(cab.token, nmIds, addDays(today, -6), today);
+      for (const [nm, days] of Object.entries(f)) Object.assign((C.funnel[nm] ||= {}), days);
+    });
+
+    // чистка старого
+    for (const key of ['funnel', 'orders', 'stocks']) for (const nm of Object.keys(C[key]))
+      for (const d of Object.keys(C[key][nm])) if (d < cutoff) delete C[key][nm][d];
+  }
+
+  store.updatedAt = new Date().toISOString();
+  store.cabinetOrder = cabinetsCfg.map(c => c.name);
+  fs.mkdirSync(path.dirname(OUT), { recursive: true });
+  fs.writeFileSync(OUT, JSON.stringify(encrypt(store, password)));
+  console.log('\nГотово, данные зашифрованы: data/data.enc.json');
+  const errs = Object.values(store.cabinets).flatMap(c => c.errors || []);
+  if (errs.length && errs.length >= cabinetsCfg.length * 3) fail('Ни один раздел не загрузился — проверьте токен WB');
+}
+
+main().catch(e => fail(e.stack || e.message));
