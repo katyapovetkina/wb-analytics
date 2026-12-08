@@ -65,6 +65,7 @@ td.l,th.l{text-align:left;white-space:normal}tr.row:hover{background:#f3eefa;cur
   <div class="panel"><div class="mute" style="margin-bottom:8px">Воронка за период (все товары)</div><div class="funnel" id="funnel"></div></div>
   <div class="panel"><canvas id="chartAll" height="80"></canvas></div>
   <div class="panel tablewrap"><table id="tbl"></table></div>
+  <div class="panel"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b>Сводка по артикулам по дням</b><select id="pm"><option value="all">Все показатели</option><option value="open">Переходы</option><option value="cart">Корзина</option><option value="order">Заказы</option><option value="cr">CR в заказ</option><option value="stock">Остаток</option></select><button id="pcopy">Скопировать для Google Таблицы</button><span class="mute" id="pmsg"></span></div><div class="tablewrap"><table id="pivot"></table></div></div>
 </main>
 </div>
 
@@ -163,6 +164,8 @@ function init() {
   if (m && repo) $('#refresh').href = `https://github.com/${m[1]}/${repo}/actions/workflows/update.yml`; else $('#refresh').style.display = 'none';
   for (const id of ['#cab', '#per', '#onlyActive']) $(id).onchange = render;
   $('#q').oninput = render;
+  $('#pm').onchange = render;
+  $('#pcopy').onclick = async () => { try { await navigator.clipboard.writeText(PIVOT_TSV); $('#pmsg').textContent = 'Скопировано — вставьте в таблицу (Ctrl+V)'; } catch { $('#pmsg').textContent = 'Не удалось скопировать'; } };
   render();
 }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -219,7 +222,7 @@ function render() {
   // таблица
   const q = $('#q').value.trim().toLowerCase();
   let list = R.filter(r => !q || [r.nm, r.card.vendorCode, r.card.title].join(' ').toLowerCase().includes(q));
-  if ($('#onlyActive').checked) list = list.filter(r => r.open || r.orders || r.stock);
+  if ($('#onlyActive').checked && R.some(r => r.open || r.orders || r.stock)) list = list.filter(r => r.open || r.orders || r.stock);
   list.sort((a, b) => ((a[sortKey] ?? -1e9) > (b[sortKey] ?? -1e9) ? 1 : -1) * sortDir);
   const cols = [
     ['photo', 'Фото', 'l'], ['vc', 'Товар', 'l'], ['open', 'Переходы'], ['cart', 'Корзина'], ['cr1', 'CR корзина'], ['order', 'Заказы (воронка)'],
@@ -238,6 +241,38 @@ function render() {
       <td>${r.stock == null ? '—' : fmt(r.stock)}</td><td>${r.daysLeft == null ? '—' : Math.floor(r.daysLeft)}</td></tr>`).join('') + '</tbody>';
   document.querySelectorAll('#tbl th').forEach(th => th.onclick = () => { const k = th.dataset.k; if (k === 'photo') return; sortDir = sortKey === k ? -sortDir : -1; sortKey = k === 'vc' ? 'nm' : k; render(); });
   document.querySelectorAll('#tbl tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm));
+  pivot(C, list, per);
+}
+
+// ---------- сводка по артикулам по дням ----------
+let PIVOT_TSV = '';
+function cellVals(C, nm, d) {
+  const x = (C.funnel[nm] || {})[d], y = (C.orders[nm] || {})[d], s = (C.stocks[nm] || {})[d];
+  return { open: x?.open, cart: x?.cart, cr1: x && x.open ? x.cart / x.open * 100 : null, order: y ? y.count : x?.order,
+    cr: x && x.open ? x.order / x.open * 100 : null, stock: s?.qty, photo: (C.photoHistory[nm] || []).some(p => p.date === d && !p.first) };
+}
+const PM = {
+  open: ['Переходы', v => fmt(v.open)],
+  cart: ['Корзина, шт / %', v => v.cart == null ? '—' : fmt(v.cart) + ' / ' + fp(v.cr1)],
+  order: ['Заказы', v => fmt(v.order)],
+  cr: ['CR в заказ', v => fp(v.cr)],
+  stock: ['Остаток', v => fmt(v.stock)],
+};
+function pivot(C, list, per) {
+  const days = range(mskDay(), Math.min(Math.max(per, 7), 31));
+  const keys = $('#pm').value === 'all' ? Object.keys(PM) : [$('#pm').value];
+  let html = `<thead><tr><th class="l">Товар</th><th class="l">Показатель</th>${days.map(d => `<th>${ddmm(d)}</th>`).join('')}</tr></thead><tbody>`;
+  const tsv = [['Артикул', 'Показатель', ...days.map(ddmm)].join('\t')];
+  for (const r of list) {
+    const vals = days.map(d => cellVals(C, r.nm, d));
+    keys.forEach((k, i) => {
+      const cells = vals.map(PM[k][1]);
+      html += `<tr>${i === 0 ? `<td class="l" rowspan="${keys.length}"><b>${esc(r.card.vendorCode || r.nm)}</b><br><span class="mute">${r.nm}</span></td>` : ''}<td class="l mute">${PM[k][0]}</td>${cells.map((c, j) => `<td>${c}${k === keys[0] && vals[j].photo ? ' <span class="badge">фото</span>' : ''}</td>`).join('')}</tr>`;
+      tsv.push([r.card.vendorCode || r.nm, PM[k][0], ...cells].join('\t'));
+    });
+  }
+  $('#pivot').innerHTML = html + '</tbody>';
+  PIVOT_TSV = tsv.join('\n');
 }
 
 function drawChart(id, labels, sets) {
