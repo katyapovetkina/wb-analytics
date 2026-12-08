@@ -11,6 +11,7 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const OUT = path.join(ROOT, 'data', 'data.enc.json');
 const KEEP_DAYS = 400;
 const TZ = 'Europe/Moscow';
+const COSTS_URL = process.env.COSTS_SHEET || '';
 
 const password = process.env.DASHBOARD_PASSWORD;
 const tokensRaw = process.env.WB_TOKENS || process.env.WB_TOKEN || '';
@@ -153,6 +154,104 @@ async function getStocks(token) {
   return byNm;
 }
 
+// ---------- Реклама: кампании и статистика по артикулам ----------
+async function getAdIds(token, since) {
+  const r = await wb(token, 'https://advert-api.wildberries.ru/adv/v1/promotion/count');
+  const ids = [];
+  for (const g of r?.adverts || []) {
+    if (![7, 9, 11].includes(g.status)) continue;
+    for (const a of g.advert_list || []) if (g.status !== 7 || String(a.changeTime || '').slice(0, 10) >= since) ids.push(a.advertId);
+  }
+  return ids;
+}
+async function getAdStats(token, ids, start, end) {
+  const byNm = {}, byCmp = {};
+  const z = () => ({ views: 0, clicks: 0, sum: 0, atbs: 0, orders: 0, sumPrice: 0 });
+  for (let i = 0; i < ids.length; i += 50) {
+    const batch = ids.slice(i, i + 50);
+    let r;
+    try { r = await wb(token, `https://advert-api.wildberries.ru/adv/v3/fullstats?ids=${batch.join(',')}&beginDate=${start}&endDate=${end}`); }
+    catch (e) { if (e.limit && Object.keys(byNm).length) break; if (e.status === 400 && /no.*stat|нет/i.test(e.message)) continue; throw e; }
+    for (const c of (Array.isArray(r) ? r : []) ) for (const d of c.days || []) {
+      const date = String(d.date).slice(0, 10);
+      for (const app of d.apps || []) for (const n of app.nms || app.nm || []) {
+        for (const o of [((byNm[n.nmId] ||= {})[date] ||= z()), ((byCmp[c.advertId] ||= {})[date] ||= z())]) {
+          o.views += num(n.views); o.clicks += num(n.clicks); o.sum += num(n.sum); o.atbs += num(n.atbs);
+          o.orders += num(n.orders); o.sumPrice += num(n.sum_price, n.sumPrice);
+        }
+      }
+    }
+    if (i + 50 < ids.length) await sleep(21000);
+  }
+  return { byNm, byCmp };
+}
+
+// ---------- Финансы: детализация отчёта о реализации (по дням) ----------
+async function getFinance(token, start, end) {
+  const out = {};
+  let rrdId = 0;
+  for (let page = 0; page < 20; page++) {
+    const rows = await wb(token, 'https://finance-api.wildberries.ru/api/finance/v1/sales-reports/detailed', {
+      method: 'POST', body: { dateFrom: start, dateTo: end, limit: 100000, rrdId, period: 'daily' },
+    });
+    const list = Array.isArray(rows) ? rows : (rows?.data || rows?.rows || rows?.report || []);
+    if (!list.length) break;
+    for (const r of list) {
+      const g = (...k) => { for (const x of k) if (r[x] !== undefined && r[x] !== null && r[x] !== '') return +String(r[x]).replace(',', '.') || 0; return 0; };
+      const s = (...k) => { for (const x of k) if (r[x]) return String(r[x]); return ''; };
+      const nm = r.nmId ?? r.nm_id ?? 0;
+      const date = (s('saleDt', 'sale_dt', 'rrDt', 'rr_dt', 'orderDt', 'order_dt') || end).slice(0, 10);
+      const doc = s('docTypeName', 'doc_type_name').toLowerCase();
+      const sign = doc.includes('возврат') ? -1 : doc.includes('продажа') ? 1 : 0;
+      const a = ((out[nm] ||= {})[date] ||= { qty: 0, retail: 0, forPay: 0, logistics: 0, other: 0 });
+      a.qty += sign * g('quantity');
+      a.retail += sign * g('retailAmount', 'retail_amount');
+      a.forPay += sign * g('forPay', 'ppvz_for_pay');
+      a.logistics += g('deliveryRub', 'delivery_rub', 'deliveryAmount');
+      a.other += g('storageFee', 'storage_fee') + g('penalty') + g('acceptance') + g('deduction') - g('additionalPayment', 'additional_payment');
+    }
+    const last = list[list.length - 1];
+    rrdId = last.rrdId ?? last.rrd_id;
+    if (!rrdId || list.length < 100000) break;
+    await sleep(61000); // лимит метода — 1 запрос в минуту
+  }
+  return out;
+}
+
+// ---------- Себестоимость из Google Таблицы ----------
+function parseCsv(t) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if (ch !== '\r') cur += ch;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+async function getCosts(url) {
+  const id = (url.match(/\/d\/([\w-]+)/) || [])[1] || url.trim();
+  const gid = (url.match(/gid=(\d+)/) || [])[1];
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv${gid ? '&gid=' + gid : ''}`);
+  if (!res.ok) throw new Error(`таблица себестоимости недоступна (${res.status}) — откройте доступ «всем, у кого есть ссылка»`);
+  const rows = parseCsv(await res.text());
+  const head = (rows[0] || []).map(h => h.toLowerCase());
+  const iNm = head.findIndex(h => /артикул\s*(вб|wb)|nm/.test(h));
+  const iCost = head.findIndex(h => /с\/с|себест/.test(h));
+  const iName = head.findIndex((h, i) => /артикул/.test(h) && i !== iNm);
+  if (iNm < 0 || iCost < 0) throw new Error('в таблице себестоимости нет столбцов «Артикул ВБ» и «С/С»');
+  const out = {};
+  for (const r of rows.slice(1)) {
+    const nm = String(r[iNm] || '').replace(/\D/g, '');
+    const cost = +String(r[iCost] || '').replace(/\s/g, '').replace(',', '.');
+    if (nm && cost) out[nm] = { cost, name: String(r[iName] || '').trim() };
+  }
+  return out;
+}
+
 // ---------- Сборка ----------
 async function main() {
   let store = { cabinets: {} };
@@ -166,8 +265,9 @@ async function main() {
   for (const cab of cabinetsCfg) {
     console.log(`\n=== ${cab.name} ===`);
     const C = (store.cabinets[cab.name] ||= { cards: {}, photoHistory: {}, funnel: {}, orders: {}, stocks: {}, stockWh: {}, errors: [] });
-    C.errors = [];
-    const step = async (label, fn) => { try { await fn(); console.log('  ✓ ' + label); } catch (e) { console.log('  ✗ ' + label + ': ' + e.message); C.errors.push(`${label}: ${e.message.slice(0, 200)}`); } };
+    C.ads ||= {}; C.adCmp ||= {}; C.fin ||= {};
+    C.errors = []; let okSteps = 0;
+    const step = async (label, fn) => { try { await fn(); okSteps++; console.log('  ✓ ' + label); } catch (e) { console.log('  ✗ ' + label + ': ' + e.message); C.errors.push(`${label}: ${e.message.slice(0, 200)}`); } };
 
     await step('карточки и фото', async () => {
       const cards = await getCards(cab.token);
@@ -207,9 +307,27 @@ async function main() {
       for (const [nm, days] of Object.entries(f)) Object.assign((C.funnel[nm] ||= {}), days);
     });
 
+    if (COSTS_URL) await step('себестоимость из таблицы', async () => { C.costs = await getCosts(COSTS_URL); console.log('    артикулов с себестоимостью: ' + Object.keys(C.costs).length); });
+
+    await step('реклама', async () => {
+      const ids = await getAdIds(cab.token, addDays(today, -35));
+      console.log('    кампаний: ' + ids.length);
+      const back = Object.keys(C.ads).length ? -3 : -13;
+      const { byNm, byCmp } = await getAdStats(cab.token, ids, addDays(today, back), today);
+      for (const [nm, days] of Object.entries(byNm)) Object.assign((C.ads[nm] ||= {}), days);
+      for (const [id, days] of Object.entries(byCmp)) Object.assign((C.adCmp[id] ||= {}), days);
+    });
+
+    await step('финансы (выручка, комиссия, логистика)', async () => {
+      const back = Object.keys(C.fin).length ? -7 : -30;
+      const f = await getFinance(cab.token, addDays(today, back), addDays(today, -1));
+      for (const [nm, days] of Object.entries(f)) Object.assign((C.fin[nm] ||= {}), days);
+    });
+
     // чистка старого
-    for (const key of ['funnel', 'orders', 'stocks']) for (const nm of Object.keys(C[key]))
+    for (const key of ['funnel', 'orders', 'stocks', 'ads', 'adCmp', 'fin']) for (const nm of Object.keys(C[key]))
       for (const d of Object.keys(C[key][nm])) if (d < cutoff) delete C[key][nm][d];
+    C.okSteps = okSteps;
   }
 
   store.updatedAt = new Date().toISOString();
@@ -217,8 +335,7 @@ async function main() {
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(encrypt(store, password)));
   console.log('\nГотово, данные зашифрованы: data/data.enc.json');
-  const errs = Object.values(store.cabinets).flatMap(c => c.errors || []);
-  if (errs.length && errs.length >= cabinetsCfg.length * 4) fail('Ни один раздел не загрузился — проверьте токен WB');
+  if (cabinetsCfg.every(c => !store.cabinets[c.name].okSteps)) fail('Ни один раздел не загрузился — проверьте токен WB');
 }
 
 main().catch(e => fail(e.stack || e.message));
