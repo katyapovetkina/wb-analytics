@@ -218,7 +218,7 @@ async function main() {
   fs.writeFileSync(OUT, JSON.stringify(encrypt(store, password)));
   console.log('\nГотово, данные зашифрованы: data/data.enc.json');
   const errs = Object.values(store.cabinets).flatMap(c => c.errors || []);
-  if (errs.length && errs.length >= cabinetsCfg.length * 3) fail('Ни один раздел не загрузился — проверьте токен WB');
+  if (errs.length && errs.length >= cabinetsCfg.length * 4) fail('Ни один раздел не загрузился — проверьте токен WB');
 }
 
 main().catch(e => fail(e.stack || e.message));
