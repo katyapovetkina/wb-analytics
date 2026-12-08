@@ -39,6 +39,7 @@ async function wb(token, url, { method = 'GET', body, tries = 6 } = {}) {
     });
     if (res.status === 429 || res.status >= 500) {
       const wait = num(res.headers.get('x-ratelimit-retry'), res.headers.get('retry-after')) || 20;
+      if (wait > 120) throw Object.assign(new Error(`лимит запросов WB, повтор через ${Math.ceil(wait / 60)} мин — догружу в следующий запуск`), { status: 429, limit: true });
       console.log(`  ${res.status} на ${url.split('?')[0]} — жду ${wait} с (попытка ${a})`);
       await sleep((wait + 1) * 1000);
       continue;
@@ -84,7 +85,7 @@ async function getFunnel(token, nmIds, start, end) {
       r = await wb(token, 'https://seller-analytics-api.wildberries.ru/api/analytics/v3/sales-funnel/products/history', {
         method: 'POST', body: { selectedPeriod: { start, end }, nmIds: batch, skipDeletedNm: false, aggregationLevel: 'day' },
       });
-    } catch (e) { console.log('  воронка: ' + e.message); if (e.status === 401 || e.status === 403) return out; continue; }
+    } catch (e) { console.log('  воронка: ' + e.message); if (e.limit && Object.keys(out).length) return out; if (e.limit || e.status === 401 || e.status === 403) throw e; continue; }
     const items = Array.isArray(r) ? r : (r?.data?.products || r?.data || r?.products || []);
     for (const it of items) {
       const nm = it.product?.nmId ?? it.nmId ?? it.nmID;
@@ -202,7 +203,7 @@ async function main() {
 
     await step('воронка (переходы, корзины, заказы, выкупы)', async () => {
       nmIds = [...new Set(nmIds)];
-      const f = await getFunnel(cab.token, nmIds, addDays(today, -6), today);
+      const f = await getFunnel(cab.token, nmIds, addDays(today, Object.keys(C.funnel).length ? -2 : -6), today);
       for (const [nm, days] of Object.entries(f)) Object.assign((C.funnel[nm] ||= {}), days);
     });
 
