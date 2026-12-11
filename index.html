@@ -402,10 +402,45 @@ function drawChart(id, labels, sets) {
 
 // ---------- карточка товара ----------
 function bindRows(scope) { document.querySelectorAll(scope + ' tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm)); }
+function articleFunnel(C, nm, days) {
+  const history = C.funnel[nm] || {};
+  const covered = days.filter(day => history[day]);
+  const period = ddmm(days[0]) + '–' + ddmm(days.at(-1));
+  const { open, cart, fOrder, buyout } = calc(C, nm, covered);
+  const steps = [
+    ['Переходы в карточку', open, null],
+    ['Добавления в корзину', cart, open],
+    ['Заказы WB', fOrder, cart],
+    ['Выкупы WB', buyout, fOrder],
+  ];
+  return `<section class="panel" style="margin-top:12px">
+    <h3>Воронка продаж WB</h3>
+    <p class="mute">${period} · Дней с данными: ${covered.length} из ${days.length}</p>
+    ${covered.length ? `<div class="kpis">${steps.map(([label, count, previous]) =>
+      kpi(label, fmt(count), previous === null ? '' : `<small class="mute">${fp(pct(count, previous))} от предыдущего этапа</small>`)
+    ).join('')}</div>
+    <p class="mute">Переход → заказ: ${fp(pct(fOrder, open))}</p>
+    <details><summary>Воронка по дням</summary>
+      <div class="tablewrap"><table>
+        <thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>Заказы WB</th><th>Выкупы WB</th></tr></thead>
+        <tbody>${[...days].reverse().map(day => {
+          const row = history[day];
+          return `<tr><td class="l">${ddmm(day)}</td>${row ? `
+            <td>${fmt(row.open)}</td>
+            <td>${fmt(row.cart)} · ${fp(pct(row.cart, row.open))}</td>
+            <td>${fmt(row.order)} · ${fp(pct(row.order, row.cart))}</td>
+            <td>${fmt(row.buyout)} · ${fp(pct(row.buyout, row.order))}</td>` :
+            '<td colspan="4" class="mute">Нет данных</td>'}</tr>`;
+        }).join('')}</tbody>
+      </table></div>
+    </details>` :
+    '<p class="mute">WB не передал данные воронки за выбранный период.</p>'}
+  </section>`;
+}
 function detail(nm) {
   const C = DB.cabinets[$('#cab').value]; const card = C.cards[nm] || {}, nmx = nameOf(C, nm);
-  const days = range(mskDay(), Math.max(periodDays().days.length, 14));
-  const ph = C.photoHistory[nm] || [], s = calc(C, nm, periodDays().days);
+  const { days } = periodDays();
+  const ph = C.photoHistory[nm] || [], s = calc(C, nm, days);
   const wh = Object.entries(C.stockWh[nm] || {}).sort((a, b) => b[1] - a[1]);
   const V = days.map(d => dayVals(C, nm, d));
   $('#mbody').innerHTML = `
@@ -419,6 +454,7 @@ function detail(nm) {
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
     ${s.hasFin ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама ${rub(s.spend)} − налог ${rub(s.tax)}</div>` : ''}
+    ${articleFunnel(C, nm, days)}
     <h3>Главное фото по дням</h3>
     <div class="photos">${ph.length ? ph.map((p, i) => `<figure class="${i === ph.length - 1 ? 'cur' : ''}"><a href="${esc(p.url)}" target="_blank"><img src="${esc(p.thumb || p.url)}" loading="lazy"></a><figcaption>${i === 0 ? 'с ' : 'смена '}${ddmm(p.date)}<br><span class="mute">${p.count || ''} фото</span></figcaption></figure>`).join('') : '<span class="mute">нет данных</span>'}</div>
     <div class="grid2" style="margin-top:12px">
@@ -434,7 +470,14 @@ function detail(nm) {
     ${wh.length ? `<table style="max-width:520px"><tbody>${wh.map(([w, q]) => `<tr><td class="l">${esc(w)}</td><td>${fmt(q)}</td></tr>`).join('')}</tbody></table>` : '<span class="mute">нет остатков</span>'}`;
   $('#modal').classList.add('on');
   const L = days.map(ddmm);
-  drawChart('chF', L, [{ label: 'Переходы', data: V.map(v => v.open || null), yAxisID: 'y' }, { label: 'Корзины', data: V.map(v => v.cart || null), yAxisID: 'y1' }, { label: 'CR в заказ, %', data: V.map(v => v.crAll == null ? null : +v.crAll.toFixed(2)), yAxisID: 'y2', borderDash: [4, 4] }]);
+  const funnel = C.funnel[nm] || {};
+  drawChart('chF', L, [
+    { label: 'Переходы', data: days.map(d => funnel[d]?.open ?? null), yAxisID: 'y' },
+    { label: 'Корзины', data: days.map(d => funnel[d]?.cart ?? null), yAxisID: 'y1' },
+    { label: 'Заказы WB', data: days.map(d => funnel[d]?.order ?? null), yAxisID: 'y1' },
+    { label: 'Выкупы WB', data: days.map(d => funnel[d]?.buyout ?? null), yAxisID: 'y1' },
+    { label: 'Переход → заказ, %', data: V.map(v => v.crAll == null ? null : +v.crAll.toFixed(2)), yAxisID: 'y2', borderDash: [4, 4] },
+  ].map(series => ({ ...series, spanGaps: false })));
   drawChart('chS', L, [{ label: 'Заказы, шт', data: V.map(v => v.orders), yAxisID: 'y' }, { label: 'Реклама, ₽', data: V.map(v => v.spend || null), yAxisID: 'y1' }, { label: 'Остаток', data: V.map(v => v.stock), yAxisID: 'y' }]);
 }
 $('#mclose').onclick = () => $('#modal').classList.remove('on');
