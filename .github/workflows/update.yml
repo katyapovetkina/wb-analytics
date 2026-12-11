@@ -6,7 +6,7 @@ on:
   workflow_dispatch:          # кнопка «Run workflow» — обновить сейчас
   push:
     branches: [main]
-    paths-ignore: ['data/data.enc.json']
+    paths-ignore: ['data/**']
 
 permissions:
   contents: write
