@@ -71,6 +71,7 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
     <span class="sp"></span>
     <span class="mute" id="upd"></span>
     <a class="btn" id="refresh" target="_blank" rel="noopener">Обновить ↗</a>
+    <button id="otiumImport" type="button">Загрузить показы Otium</button>
     <button id="logout">Выйти</button>
   </div>
   <div class="chips" id="groups"></div>
@@ -131,6 +132,7 @@ const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const isDemo = new URLSearchParams(location.search).has('demo');
 const DATA_URL = isDemo ? 'data/demo.enc.json' : 'data/data.enc.json';
+let otium = {};
 let DB, TAB = 'overview', GROUP = '', sortKey = 'ordersSum', sortDir = -1, adSort = 'spend', adDir = -1, charts = {}, PIVOT_TSV = '';
 
 // ---------- вход и расшифровка ----------
@@ -139,6 +141,17 @@ async function decrypt(enc, password) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(enc.salt), iterations: enc.iter || 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(enc.iv) }, key, b64(enc.data))));
+}
+async function saveOtium(data, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const iter = 200000;
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const payload = new TextEncoder().encode(JSON.stringify(data));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, payload));
+  const encode = bytes => btoa(Array.from(bytes, c => String.fromCharCode(c)).join(''));
+  return { salt: encode(salt), iv: encode(iv), iter, data: encode(encrypted) };
 }
 async function login(password, remember) {
   $('#err').textContent = 'Загружаю…';
@@ -150,6 +163,50 @@ async function login(password, remember) {
     $('#err').textContent = e.message === 'nofile' ? 'Данных ещё нет: дождитесь первого сбора (≈5 минут).' : 'Неверный пароль';
     try { localStorage.removeItem('wbpw'); sessionStorage.removeItem('wbpw'); } catch {} return;
   }
+  otium = {};
+  if (!isDemo) {
+    try {
+      const response = await fetch('data/otium.enc.json', { cache: 'no-store' });
+      if (response.ok) otium = await decrypt(await response.json(), password);
+    } catch {
+      $('#otiumImport').title = 'Не удалось прочитать сохранённые показы Otium';
+    }
+  }
+  $('#otiumImport').hidden = isDemo;
+  $('#otiumImport').onclick = () => {
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = '<form method="dialog"><h3>Показы и переходы из Otium</h3><label>Данные JSON<br><textarea rows="8" cols="54" required></textarea></label><p role="status"></p><button type="submit">Зашифровать и скачать</button> <button type="button">Закрыть</button></form>';
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.querySelector('button[type="button"]').onclick = () => dialog.close();
+    dialog.querySelector('form').onsubmit = async event => {
+      event.preventDefault();
+      const status = dialog.querySelector('[role="status"]');
+      try {
+        const rows = JSON.parse(dialog.querySelector('textarea').value);
+        if (!Object.keys(rows).length || !Object.entries(rows).every(([nm, dates]) =>
+          /^\d+$/.test(nm) && Object.entries(dates).every(([day, pair]) =>
+            /^\d{4}-\d{2}-\d{2}$/.test(day) && Array.isArray(pair) && pair.length === 2 &&
+            pair.every(n => Number.isSafeInteger(n) && n >= 0)))) throw new Error('Формат: артикул → дата → [показы, переходы]');
+        const cabinet = $('#cab').value;
+        const merged = { ...otium[cabinet] };
+        for (const [nm, dates] of Object.entries(rows)) merged[nm] = { ...merged[nm], ...dates };
+        const next = { ...otium, [cabinet]: merged };
+        const enc = await saveOtium(next, password);
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(new Blob([JSON.stringify(enc)], { type: 'application/json' }));
+        link.href = url;
+        link.download = 'otium.enc.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        otium = next;
+        status.textContent = 'Зашифрованный файл подготовлен.';
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    dialog.showModal();
+  };
   try { (remember ? localStorage : sessionStorage).setItem('wbpw', password); } catch {}
   $('#login').classList.add('hide'); $('#app').classList.remove('hide');
   init();
@@ -389,7 +446,7 @@ function renderPivot(C, list) {
 // ---------- графики ----------
 function drawChart(id, labels, sets) {
   charts[id]?.destroy();
-  const colors = ['#7b2cbf', '#e07a00', '#1a7f4b', '#2b6cb0', '#c77dff'];
+  const colors = ['#7b2cbf', '#e07a00', '#1a7f4b', '#2b6cb0', '#c77dff', '#65758b'];
   const ax = k => sets.some(s => s.yAxisID === k);
   charts[id] = new Chart(document.getElementById(id), {
     type: 'line',
@@ -404,33 +461,47 @@ function drawChart(id, labels, sets) {
 function bindRows(scope) { document.querySelectorAll(scope + ' tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm)); }
 function articleFunnel(C, nm, days) {
   const history = C.funnel[nm] || {};
+  const traffic = otium[$('#cab').value]?.[nm] || {};
+  const trafficDays = days.filter(day => traffic[day]);
+  const shows = trafficDays.reduce((sum, day) => sum + traffic[day][0], 0);
+  const clicks = trafficDays.reduce((sum, day) => sum + traffic[day][1], 0);
   const covered = days.filter(day => history[day]);
   const period = ddmm(days[0]) + '–' + ddmm(days.at(-1));
-  const { open, cart, fOrder, buyout } = calc(C, nm, covered);
+  const { cart, fOrder, buyout } = calc(C, nm, covered);
+  const totalOpens = days.reduce((sum, day) => sum + (traffic[day]?.[1] ?? history[day]?.open ?? 0), 0);
+  const comparableDays = covered.filter(day => traffic[day] || history[day]?.open != null);
+  const comparableOpens = comparableDays.reduce((sum, day) => sum + (traffic[day]?.[1] ?? history[day].open), 0);
+  const comparableCart = comparableDays.reduce((sum, day) => sum + history[day].cart, 0);
   const steps = [
-    ['Переходы в карточку', open, null],
-    ['Добавления в корзину', cart, open],
+    ['Добавления в корзину', cart, comparableOpens, comparableCart],
     ['Заказы WB', fOrder, cart],
     ['Выкупы WB', buyout, fOrder],
   ];
   return `<section class="panel" style="margin-top:12px">
     <h3>Воронка продаж WB</h3>
     <p class="mute">${period} · Дней с данными: ${covered.length} из ${days.length}</p>
-    ${covered.length ? `<div class="kpis">${steps.map(([label, count, previous]) =>
-      kpi(label, fmt(count), previous === null ? '' : `<small class="mute">${fp(pct(count, previous))} от предыдущего этапа</small>`)
+    <p class="mute">Показы и CTR Otium · Дней с данными: ${trafficDays.length} из ${days.length}</p>
+    ${covered.length || trafficDays.length ? `<div class="kpis">
+      ${kpi('Показы карточки', fmt(trafficDays.length ? shows : null), '')}
+      ${kpi('Переходы в карточку', fmt(totalOpens), `<small class="mute">CTR Otium ${fp(pct(clicks, shows))}</small>`)}
+      ${steps.map(([label, count, previous, numerator = count]) =>
+      kpi(label, fmt(covered.length ? count : null), `<small class="mute">${fp(pct(numerator, previous))} от предыдущего этапа</small>`)
     ).join('')}</div>
-    <p class="mute">Переход → заказ: ${fp(pct(fOrder, open))}</p>
+    <p class="mute">Переход → заказ: ${fp(pct(fOrder, comparableOpens))}. CTR рассчитан по дням с данными Otium.</p>
     <details><summary>Воронка по дням</summary>
       <div class="tablewrap"><table>
-        <thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>Заказы WB</th><th>Выкупы WB</th></tr></thead>
+        <thead><tr><th class="l">Дата</th><th>Показы</th><th>Переходы · CTR</th><th>Корзина</th><th>Заказы WB</th><th>Выкупы WB</th></tr></thead>
         <tbody>${[...days].reverse().map(day => {
           const row = history[day];
-          return `<tr><td class="l">${ddmm(day)}</td>${row ? `
-            <td>${fmt(row.open)}</td>
-            <td>${fmt(row.cart)} · ${fp(pct(row.cart, row.open))}</td>
+          const pair = traffic[day];
+          const opens = pair?.[1] ?? row?.open;
+          return `<tr><td class="l">${ddmm(day)}</td>
+            <td>${fmt(pair?.[0])}</td>
+            <td>${fmt(opens)}${pair ? ' · ' + fp(pct(pair[1], pair[0])) : ''}</td>${row ? `
+            <td>${fmt(row.cart)} · ${fp(pct(row.cart, opens))}</td>
             <td>${fmt(row.order)} · ${fp(pct(row.order, row.cart))}</td>
             <td>${fmt(row.buyout)} · ${fp(pct(row.buyout, row.order))}</td>` :
-            '<td colspan="4" class="mute">Нет данных</td>'}</tr>`;
+            '<td colspan="3" class="mute">Нет данных WB</td>'}</tr>`;
         }).join('')}</tbody>
       </table></div>
     </details>` :
@@ -471,12 +542,14 @@ function detail(nm) {
   $('#modal').classList.add('on');
   const L = days.map(ddmm);
   const funnel = C.funnel[nm] || {};
+  const traffic = otium[$('#cab').value]?.[nm] || {};
   drawChart('chF', L, [
-    { label: 'Переходы', data: days.map(d => funnel[d]?.open ?? null), yAxisID: 'y' },
+    { label: 'Переходы', data: days.map(d => traffic[d]?.[1] ?? funnel[d]?.open ?? null), yAxisID: 'y' },
     { label: 'Корзины', data: days.map(d => funnel[d]?.cart ?? null), yAxisID: 'y1' },
     { label: 'Заказы WB', data: days.map(d => funnel[d]?.order ?? null), yAxisID: 'y1' },
     { label: 'Выкупы WB', data: days.map(d => funnel[d]?.buyout ?? null), yAxisID: 'y1' },
     { label: 'Переход → заказ, %', data: V.map(v => v.crAll == null ? null : +v.crAll.toFixed(2)), yAxisID: 'y2', borderDash: [4, 4] },
+    { label: 'Показы Otium', data: days.map(d => traffic[d]?.[0] ?? null), yAxisID: 'y' },
   ].map(series => ({ ...series, spanGaps: false })));
   drawChart('chS', L, [{ label: 'Заказы, шт', data: V.map(v => v.orders), yAxisID: 'y' }, { label: 'Реклама, ₽', data: V.map(v => v.spend || null), yAxisID: 'y1' }, { label: 'Остаток', data: V.map(v => v.stock), yAxisID: 'y' }]);
 }
