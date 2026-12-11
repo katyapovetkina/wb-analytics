@@ -329,7 +329,16 @@ async function main() {
       const articles = [...new Set([...nmIds, ...[C.orders, C.stocks, C.funnel, C.ads]
         .flatMap(source => Object.keys(source).map(Number))])]
         .filter(nm => Number.isSafeInteger(nm) && nm > 0);
-      await getFunnel(cab.token, C, articles, today);
+      const start = addDays(today, -6);
+      const hasFunnel = nm => Object.keys(C.funnel[nm] || {}).some(d => d >= start && d <= today);
+      const emptyBefore = articles.filter(nm => !hasFunnel(nm));
+      try {
+        await getFunnel(cab.token, C, articles, today);
+      } finally {
+        const emptyAfter = articles.filter(nm => !hasFunnel(nm)).length;
+        const recovered = emptyBefore.filter(hasFunnel).length;
+        console.log(`  Воронка WB ${start}–${today}: с данными ${articles.length - emptyAfter} из ${articles.length}; восстановлено ${recovered} из ${emptyBefore.length} ранее пустых; без данных ${emptyAfter}`);
+      }
     });
 
     if (COSTS_URL) await step('себестоимость из таблицы', async () => { C.costs = await getCosts(COSTS_URL); console.log('    артикулов с себестоимостью: ' + Object.keys(C.costs).length); });
