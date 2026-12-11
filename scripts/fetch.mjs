@@ -77,16 +77,32 @@ async function getCards(token) {
 }
 
 // ---------- Воронка по дням (Аналитика, v3) ----------
-async function getFunnel(token, nmIds, start, end) {
-  const out = {}; // nmId -> date -> stats
-  for (let i = 0; i < nmIds.length; i += 20) {
-    const batch = nmIds.slice(i, i + 20);
+async function getFunnel(token, cabinet, nmIds, end) {
+  const oldest = addDays(end, -6);
+  const recent = addDays(end, -2);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(oldest, i));
+  const lastRequest = (cabinet.funnelLastRequest ||= {});
+  const queue = nmIds.map(nm => ({
+    nm,
+    missing: days.find(date => !cabinet.funnel[nm]?.[date]),
+    requested: lastRequest[nm] || 0,
+  }));
+  queue.sort((a, b) => a.requested - b.requested ||
+    (a.missing || '9999').localeCompare(b.missing || '9999'));
+  for (let i = 0; i < queue.length; i += 20) {
+    const itemsToFetch = queue.slice(i, i + 20);
+    const batch = itemsToFetch.map(item => item.nm);
+    const start = itemsToFetch.reduce((date, item) =>
+      item.missing && item.missing < date ? item.missing : date, recent);
     let r;
     try {
       r = await wb(token, 'https://seller-analytics-api.wildberries.ru/api/analytics/v3/sales-funnel/products/history', {
         method: 'POST', body: { selectedPeriod: { start, end }, nmIds: batch, skipDeletedNm: false, aggregationLevel: 'day' },
       });
-    } catch (e) { console.log('  воронка: ' + e.message); if (e.limit && Object.keys(out).length) return out; if (e.limit || e.status === 401 || e.status === 403) throw e; continue; }
+    } catch (error) {
+      error.partial = i > 0;
+      throw error;
+    }
     const items = Array.isArray(r) ? r : (r?.data?.products || r?.data || r?.products || []);
     for (const it of items) {
       const nm = it.product?.nmId ?? it.nmId ?? it.nmID;
@@ -94,7 +110,7 @@ async function getFunnel(token, nmIds, start, end) {
       for (const s of rows) {
         const d = String(s.date || s.dt || '').slice(0, 10);
         if (!nm || !d) continue;
-        (out[nm] ||= {})[d] = {
+        (cabinet.funnel[nm] ||= {})[d] = {
           open: num(s.openCount, s.openCardCount),
           cart: num(s.cartCount, s.addToCartCount),
           order: num(s.orderCount, s.ordersCount),
@@ -105,9 +121,10 @@ async function getFunnel(token, nmIds, start, end) {
         };
       }
     }
-    await sleep(21000); // лимит метода — 3 запроса в минуту
+    const completedAt = Date.now();
+    for (const nm of batch) lastRequest[nm] = completedAt;
+    if (i + batch.length < queue.length) await sleep(21000);
   }
-  return out;
 }
 
 // ---------- Заказы (Статистика) ----------
@@ -267,7 +284,14 @@ async function main() {
     const C = (store.cabinets[cab.name] ||= { cards: {}, photoHistory: {}, funnel: {}, orders: {}, stocks: {}, stockWh: {}, errors: [] });
     C.ads ||= {}; C.adCmp ||= {}; C.fin ||= {};
     C.errors = []; let okSteps = 0;
-    const step = async (label, fn) => { try { await fn(); okSteps++; console.log('  ✓ ' + label); } catch (e) { console.log('  ✗ ' + label + ': ' + e.message); C.errors.push(`${label}: ${e.message.slice(0, 200)}`); } };
+    const step = async (label, fn) => {
+      try { await fn(); okSteps++; console.log('  ✓ ' + label); }
+      catch (e) {
+        if (e.partial) okSteps++;
+        console.log('  ✗ ' + label + ': ' + e.message);
+        C.errors.push(`${label}: ${e.message.slice(0, 200)}`);
+      }
+    };
 
     await step('карточки и фото', async () => {
       const cards = await getCards(cab.token);
@@ -302,9 +326,10 @@ async function main() {
     });
 
     await step('воронка (переходы, корзины, заказы, выкупы)', async () => {
-      nmIds = [...new Set(nmIds)];
-      const f = await getFunnel(cab.token, nmIds, addDays(today, Object.keys(C.funnel).length ? -2 : -6), today);
-      for (const [nm, days] of Object.entries(f)) Object.assign((C.funnel[nm] ||= {}), days);
+      const articles = [...new Set([...nmIds, ...[C.orders, C.stocks, C.funnel, C.ads]
+        .flatMap(source => Object.keys(source).map(Number))])]
+        .filter(nm => Number.isSafeInteger(nm) && nm > 0);
+      await getFunnel(cab.token, C, articles, today);
     });
 
     if (COSTS_URL) await step('себестоимость из таблицы', async () => { C.costs = await getCosts(COSTS_URL); console.log('    артикулов с себестоимостью: ' + Object.keys(C.costs).length); });
