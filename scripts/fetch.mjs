@@ -220,9 +220,11 @@ async function getFinance(token, start, end) {
       const date = (s('saleDt', 'sale_dt', 'rrDt', 'rr_dt', 'orderDt', 'order_dt') || end).slice(0, 10);
       const doc = s('docTypeName', 'doc_type_name').toLowerCase();
       const sign = doc.includes('возврат') ? -1 : doc.includes('продажа') ? 1 : 0;
-      const a = ((out[nm] ||= {})[date] ||= { qty: 0, retail: 0, forPay: 0, logistics: 0, other: 0 });
+      const a = ((out[nm] ||= {})[date] ||= { qty: 0, sales: 0, retail: 0, forPay: 0, logistics: 0, other: 0 });
+      const amount = g('retailAmount', 'retail_amount');
       a.qty += sign * g('quantity');
-      a.retail += sign * g('retailAmount', 'retail_amount');
+      if (sign === 1) a.sales += amount;
+      a.retail += sign * amount;
       a.forPay += sign * g('forPay', 'ppvz_for_pay');
       a.logistics += g('deliveryRub', 'delivery_rub', 'deliveryAmount');
       a.other += g('storageFee', 'storage_fee') + g('penalty') + g('acceptance') + g('deduction') - g('additionalPayment', 'additional_payment');
@@ -353,9 +355,10 @@ async function main() {
     });
 
     await step('финансы (выручка, комиссия, логистика)', async () => {
-      const back = Object.keys(C.fin).length ? -7 : -30;
+      const back = C.finTracksSales ? -7 : -30;
       const f = await getFinance(cab.token, addDays(today, back), addDays(today, -1));
       for (const [nm, days] of Object.entries(f)) Object.assign((C.fin[nm] ||= {}), days);
+      if (Object.keys(f).length) C.finTracksSales = true;
     });
 
     // чистка старого

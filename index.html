@@ -173,23 +173,26 @@ function nmList(C) { return [...new Set([...Object.keys(C.cards), ...Object.keys
 function calc(C, nm, days) {
   const f = C.funnel[nm] || {}, o = C.orders[nm] || {}, a = (C.ads || {})[nm] || {}, fi = (C.fin || {})[nm] || {};
   const s = { open: 0, cart: 0, fOrder: 0, fOrderSum: 0, buyout: 0, buyoutSum: 0, oCount: 0, oSum: 0, views: 0, clicks: 0, spend: 0, atbs: 0, adOrders: 0, adSum: 0, qty: 0, retail: 0, forPay: 0, logistics: 0, other: 0, finDays: 0 };
+  let sales = 0, salesDays = 0;
   for (const d of days) {
     const x = f[d]; if (x) { s.open += x.open; s.cart += x.cart; s.fOrder += x.order; s.fOrderSum += x.orderSum; s.buyout += x.buyout; s.buyoutSum += x.buyoutSum; }
     const y = o[d]; if (y) { s.oCount += y.count; s.oSum += y.sum; }
     const z = a[d]; if (z) { s.views += z.views; s.clicks += z.clicks; s.spend += z.sum; s.atbs += z.atbs; s.adOrders += z.orders; s.adSum += z.sumPrice; }
     const w = fi[d]; if (w) { s.qty += w.qty; s.retail += w.retail; s.forPay += w.forPay; s.logistics += w.logistics; s.other += w.other; s.finDays++; }
+    if (Number.isFinite(w?.sales)) { sales += w.sales; salesDays++; }
   }
   const costRow = (C.costs || {})[nm];
   s.cost = costRow ? costRow.cost : null;
   s.orders = s.oCount || s.fOrder;
   s.ordersSum = s.oSum || s.fOrderSum;
   s.hasFin = s.finDays > 0;
+  s.sales = s.hasFin && salesDays === s.finDays ? sales : null;
   s.revenue = s.hasFin ? s.retail : (s.buyoutSum || null);
   s.buyPct = s.fOrder ? s.buyout / s.fOrder * 100 : null;
   s.cogs = s.cost == null ? null : s.cost * (s.hasFin ? s.qty : s.buyout);
   s.tax = (s.revenue || 0) * taxRate();
   s.margin = s.hasFin && s.cost != null ? s.forPay - s.logistics - s.other - s.cogs - s.spend - s.tax : null;
-  s.marginPct = s.margin != null && s.revenue ? s.margin / s.revenue * 100 : null;
+  s.marginPct = s.margin != null && s.sales > 0 ? pct(s.margin, s.sales) : null;
   s.drr = s.ordersSum ? s.spend / s.ordersSum * 100 : (s.spend ? null : null);
   s.ctr = pct(s.clicks, s.views); s.cpc = s.clicks ? s.spend / s.clicks : null; s.cpo = s.adOrders ? s.spend / s.adOrders : null;
   s.cr1 = pct(s.cart, s.open); s.cr2 = pct(s.fOrder, s.cart); s.crAll = pct(s.fOrder, s.open);
@@ -209,7 +212,7 @@ function rows(C) {
     return Object.assign(s, {
       nm, card: C.cards[nm] || {}, name: nameOf(C, nm), group: groupOf(C, nm),
       photo: (C.cards[nm] || {}).photo || (ph[ph.length - 1] || {}).thumb,
-      prevOrdersSum: p.ordersSum, prevMargin: p.margin, prevSpend: p.spend, prevOpen: p.open,
+      prevOrdersSum: p.ordersSum, prevSpend: p.spend, prevOpen: p.open,
       crDelta: a.crAll != null && b.crAll != null ? a.crAll - b.crAll : null,
       today: (C.orders[nm] || {})[t]?.count || 0, yesterday: (C.orders[nm] || {})[addDays(t, -1)]?.count || 0,
       stock: st ? st.qty : null, toClient: st ? st.to : 0, daysLeft: st && avg14 > 0 ? st.qty / avg14 : null,
@@ -223,16 +226,17 @@ function filtered(C) {
   if ($('#onlyActive').checked && list.some(r => r.open || r.orders || r.stock || r.spend || r.retail)) list = list.filter(r => r.open || r.orders || r.stock || r.spend || r.retail);
   return { all, list, whole: !GROUP && !q };
 }
-function totals(list, C, whole) {
+function totals(list, C, whole, days = periodDays().days) {
   const T = {}; const keys = ['open', 'cart', 'fOrder', 'fOrderSum', 'buyout', 'buyoutSum', 'orders', 'ordersSum', 'views', 'clicks', 'spend', 'atbs', 'adOrders', 'adSum', 'retail', 'forPay', 'logistics', 'other', 'qty', 'stock', 'toClient', 'today', 'yesterday', 'prevOrdersSum', 'prevSpend', 'prevOpen'];
   for (const k of keys) T[k] = list.reduce((s, r) => s + (r[k] || 0), 0);
   T.revenue = list.reduce((s, r) => s + (r.revenue || 0), 0);
   const withM = list.filter(r => r.margin != null);
   T.margin = withM.length ? withM.reduce((s, r) => s + r.margin, 0) : null;
-  T.prevMargin = list.some(r => r.prevMargin != null) ? list.reduce((s, r) => s + (r.prevMargin || 0), 0) : null;
-  if (whole && T.margin != null) { const u = calc(C, '0', periodDays().days); T.cabinetCosts = u.other + u.logistics; T.margin -= T.cabinetCosts; }
+  T.marginSales = withM.length && withM.every(r => r.sales != null)
+    ? withM.reduce((sum, r) => sum + r.sales, 0) : null;
+  if (whole && T.margin != null) { const u = calc(C, '0', days); T.cabinetCosts = u.other + u.logistics; T.margin -= T.cabinetCosts; }
   T.noCost = list.filter(r => r.cost == null && (r.orders || r.retail)).length;
-  T.marginPct = T.margin != null && T.revenue ? T.margin / T.revenue * 100 : null;
+  T.marginPct = T.margin != null && T.marginSales > 0 ? pct(T.margin, T.marginSales) : null;
   T.drr = pct(T.spend, T.ordersSum); T.buyPct = pct(T.buyout, T.fOrder);
   T.ctr = pct(T.clicks, T.views); T.cpc = T.clicks ? T.spend / T.clicks : null; T.cpo = T.adOrders ? T.spend / T.adOrders : null;
   T.cr1 = pct(T.cart, T.open); T.crAll = pct(T.fOrder, T.open);
@@ -271,9 +275,10 @@ function render() {
   let notes = '';
   if (C.errors?.length) notes += `<div class="note"><b>Не всё загрузилось при последнем обновлении</b> — догрузится в следующие запуски:<br>${C.errors.map(esc).join('<br>')}</div>`;
   if (T.noCost) notes += `<div class="note">У ${T.noCost} товаров с продажами нет себестоимости в таблице — маржа по ним не считается.</div>`;
+  if (T.margin != null && T.marginSales == null) notes += '<div class="note">Процент маржи появится, когда WB передаст продажи за выбранный период.</div>';
   $('#notes').innerHTML = notes;
 
-  if (TAB === 'overview') renderOverview(C, list, T);
+  if (TAB === 'overview') renderOverview(C, list, T, whole);
   if (TAB === 'goods') renderGoods(C, list, T);
   if (TAB === 'ads') renderAds(C, list, T);
   if (TAB === 'days') renderPivot(C, list);
@@ -282,11 +287,11 @@ const delta = (cur, prev) => { if (cur == null || prev == null || !prev) return 
 const kpi = (label, value, sub = '') => `<div class="kpi"><span class="mute">${label}</span><b>${value}</b>${sub}</div>`;
 
 // ---------- Обзор ----------
-function renderOverview(C, list, T) {
+function renderOverview(C, list, T, whole) {
   $('#kpis').innerHTML = [
     kpi('Заказы', rub(T.ordersSum), `<small class="mute">${fmt(T.orders)} шт · сегодня ${fmt(T.today)}, вчера ${fmt(T.yesterday)}</small><br>${delta(T.ordersSum, T.prevOrdersSum)}`),
     kpi('Выручка (выкупы)', rub(T.revenue), `<small class="mute">% выкупа ${fp(T.buyPct)}</small>`),
-    kpi('Маржа', T.margin == null ? '—' : rub(T.margin), `<small class="${cls(T.margin)}">${fp(T.marginPct)} от выручки</small>${T.prevMargin != null ? '<br>' + delta(T.margin, T.prevMargin) : ''}`),
+    kpi('Маржа от продаж', fp(T.marginPct), `<small class="${cls(T.margin)}">${rub(T.margin)}</small>${T.marginSales == null ? '' : ` <small class="mute">· продажи ${rub(T.marginSales)}</small>`}`),
     kpi('Реклама', rub(T.spend), `<small class="mute">ДРР ${fp(T.drr)} от заказов</small><br>${delta(T.spend, T.prevSpend)}`),
     kpi('Конверсия в заказ', fp(T.crAll), `<small class="mute">в корзину ${fp(T.cr1)} · переходов ${fmt(T.open)}</small>`),
     kpi('Остаток', fmt(T.stock) + ' шт', `<small class="mute">в пути к клиенту ${fmt(T.toClient)}</small>`),
@@ -298,8 +303,8 @@ function renderOverview(C, list, T) {
   const daySum = (fn) => days.map(d => list.reduce((s, r) => s + (fn(r.nm, d) || 0), 0));
   const oSum = daySum((nm, d) => (C.orders[nm] || {})[d]?.sum || (C.funnel[nm] || {})[d]?.orderSum);
   const sp = daySum((nm, d) => ((C.ads || {})[nm] || {})[d]?.sum);
-  const mg = days.map(d => { const ms = list.map(r => calc(C, r.nm, [d]).margin).filter(v => v != null); return ms.length ? Math.round(ms.reduce((a, b) => a + b, 0)) : null; });
-  drawChart('chMoney', days.map(ddmm), [{ label: 'Заказы, ₽', data: oSum, yAxisID: 'y' }, { label: 'Реклама, ₽', data: sp, yAxisID: 'y' }, { label: 'Маржа, ₽', data: mg, yAxisID: 'y' }]);
+  const mg = days.map(d => totals(list.map(r => calc(C, r.nm, [d])), C, whole, [d]).marginPct);
+  drawChart('chMoney', days.map(ddmm), [{ label: 'Заказы, ₽', data: oSum, yAxisID: 'y' }, { label: 'Реклама, ₽', data: sp, yAxisID: 'y' }, { label: 'Маржа от продаж, %', data: mg, yAxisID: 'y2' }]);
   const op = daySum((nm, d) => (C.funnel[nm] || {})[d]?.open), ca = daySum((nm, d) => (C.funnel[nm] || {})[d]?.cart), or = daySum((nm, d) => (C.funnel[nm] || {})[d]?.order);
   drawChart('chFunnel', days.map(ddmm), [{ label: 'Переходы', data: op, yAxisID: 'y' }, { label: 'Корзины', data: ca, yAxisID: 'y1' }, { label: 'CR в заказ, %', data: op.map((v, i) => v ? +(or[i] / v * 100).toFixed(2) : null), yAxisID: 'y2', borderDash: [4, 4] }]);
   const wm = list.filter(r => r.margin != null).sort((a, b) => b.margin - a.margin);
@@ -315,7 +320,7 @@ const GCOLS = [
   ['Заказы', [['orders', 'шт', fmt], ['ordersSum', '₽', rub]]],
   ['Выкуп', [['buyPct', '% выкупа', fp], ['revenue', 'Выручка', rub]]],
   ['Реклама', [['spend', 'Расход', rub], ['drr', 'ДРР', fp]]],
-  ['Экономика', [['cost', 'С/С, шт', rub], ['margin', 'Маржа', rub], ['marginPct', 'Маржа %', fp]]],
+  ['Экономика', [['cost', 'С/С, шт', rub], ['margin', 'Маржа, ₽', rub], ['marginPct', 'Маржа от продаж, %', fp]]],
   ['Склад', [['stock', 'Остаток', fmt], ['daysLeft', 'Хватит, дн', v => v == null ? '—' : Math.floor(v)]]],
 ];
 function sortList(list, key, dir) { return [...list].sort((a, b) => ((a[key] ?? -1e15) > (b[key] ?? -1e15) ? 1 : -1) * dir); }
@@ -365,7 +370,7 @@ const PM = {
   orders: ['Заказы, шт', v => fmt(v.orders)], ordersSum: ['Заказы, ₽', v => rub(v.ordersSum)], open: ['Переходы', v => fmt(v.open)],
   cart: ['Корзина, шт / %', v => v.cart ? fmt(v.cart) + ' / ' + fp(v.cr1) : '—'], crAll: ['CR в заказ', v => fp(v.crAll)],
   spend: ['Реклама, ₽', v => rub(v.spend)], drr: ['ДРР', v => fp(v.drr)], revenue: ['Выручка, ₽', v => rub(v.revenue)],
-  margin: ['Маржа, ₽', v => rub(v.margin)], stock: ['Остаток', v => fmt(v.stock)],
+  margin: ['Маржа, ₽', v => rub(v.margin)], marginPct: ['Маржа от продаж, %', v => fp(v.marginPct)], stock: ['Остаток', v => fmt(v.stock)],
   all: ['Все показатели', null],
 };
 function renderPivot(C, list) {
@@ -449,7 +454,7 @@ function detail(nm) {
     <div class="kpis" style="margin-top:12px">
       ${kpi('Заказы', rub(s.ordersSum), `<small class="mute">${fmt(s.orders)} шт</small>`)}
       ${kpi('Выручка', rub(s.revenue), `<small class="mute">% выкупа ${fp(s.buyPct)}</small>`)}
-      ${kpi('Маржа', rub(s.margin), `<small class="${cls(s.margin)}">${fp(s.marginPct)}</small> <small class="mute">· с/с ${rub(s.cost)}</small>`)}
+      ${kpi('Маржа от продаж', fp(s.marginPct), `<small class="${cls(s.margin)}">${rub(s.margin)}</small> <small class="mute">· продажи ${rub(s.sales)} · с/с ${rub(s.cost)}</small>`)}
       ${kpi('Реклама', rub(s.spend), `<small class="mute">ДРР ${fp(s.drr)} · CTR ${fp(s.ctr)}</small>`)}
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
@@ -462,9 +467,9 @@ function detail(nm) {
       <div><h3>Заказы, реклама, остаток</h3><canvas id="chS" height="170"></canvas></div>
     </div>
     <h3>По дням</h3>
-    <div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>CR в заказ</th><th>Заказы</th><th>Заказы, ₽</th><th>Выкупы</th><th>Выручка</th><th>Реклама</th><th>ДРР</th><th>Маржа</th><th>Остаток</th></tr></thead><tbody>
+    <div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>CR в заказ</th><th>Заказы</th><th>Заказы, ₽</th><th>Выкупы</th><th>Выручка</th><th>Реклама</th><th>ДРР</th><th>Маржа, ₽</th><th>Маржа от продаж, %</th><th>Остаток</th></tr></thead><tbody>
     ${[...days].reverse().map((d, k) => { const v = V[days.length - 1 - k];
-      return `<tr><td class="l">${ddmm(d)}${v.photo ? ' <span class="badge">фото</span>' : ''}</td><td>${fmt(v.open)}</td><td>${fmt(v.cart)}</td><td>${fp(v.crAll)}</td><td>${fmt(v.orders)}</td><td>${rub(v.ordersSum)}</td><td>${fmt(v.buyout)}</td><td>${rub(v.revenue)}</td><td>${rub(v.spend)}</td><td>${fp(v.drr)}</td><td class="${cls(v.margin)}">${rub(v.margin)}</td><td>${fmt(v.stock)}</td></tr>`; }).join('')}
+      return `<tr><td class="l">${ddmm(d)}${v.photo ? ' <span class="badge">фото</span>' : ''}</td><td>${fmt(v.open)}</td><td>${fmt(v.cart)}</td><td>${fp(v.crAll)}</td><td>${fmt(v.orders)}</td><td>${rub(v.ordersSum)}</td><td>${fmt(v.buyout)}</td><td>${rub(v.revenue)}</td><td>${rub(v.spend)}</td><td>${fp(v.drr)}</td><td class="${cls(v.margin)}">${rub(v.margin)}</td><td class="${cls(v.marginPct)}">${fp(v.marginPct)}</td><td>${fmt(v.stock)}</td></tr>`; }).join('')}
     </tbody></table></div>
     <h3>Остатки по складам</h3>
     ${wh.length ? `<table style="max-width:520px"><tbody>${wh.map(([w, q]) => `<tr><td class="l">${esc(w)}</td><td>${fmt(q)}</td></tr>`).join('')}</tbody></table>` : '<span class="mute">нет остатков</span>'}`;
