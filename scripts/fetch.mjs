@@ -220,10 +220,16 @@ async function getFinance(token, start, end) {
       const date = (s('saleDt', 'sale_dt', 'rrDt', 'rr_dt', 'orderDt', 'order_dt') || end).slice(0, 10);
       const doc = s('docTypeName', 'doc_type_name').toLowerCase();
       const sign = doc.includes('возврат') ? -1 : doc.includes('продажа') ? 1 : 0;
-      const a = ((out[nm] ||= {})[date] ||= { qty: 0, sales: 0, retail: 0, forPay: 0, logistics: 0, other: 0, costsReconciled: true });
+      const a = ((out[nm] ||= {})[date] ||= { qty: 0, soldQty: 0, salesBeforeSpp: 0, retail: 0, forPay: 0, logistics: 0, other: 0, costsReconciled: true });
       const amount = g('retailAmount', 'retail_amount');
-      a.qty += sign * g('quantity');
-      if (sign === 1) a.sales += amount;
+      const quantity = g('quantity');
+      a.qty += sign * quantity;
+      if (sign === 1) {
+        const sellerPrice = g('retailPriceWithDisc', 'retail_price_withdisc_rub', 'retailPrice', 'retail_price');
+        a.soldQty += quantity;
+        if (sellerPrice > 0 && a.salesBeforeSpp != null) a.salesBeforeSpp += sellerPrice * quantity;
+        else if (quantity > 0) a.salesBeforeSpp = null;
+      }
       a.retail += sign * amount;
       a.forPay += sign * g('forPay', 'ppvz_for_pay');
       a.logistics += g('deliveryService', 'deliveryRub', 'delivery_rub');
@@ -263,12 +269,26 @@ async function getCosts(url) {
   const iNm = head.findIndex(h => /артикул\s*(вб|wb)|nm/.test(h));
   const iCost = head.findIndex(h => /с\/с|себест/.test(h));
   const iName = head.findIndex((h, i) => /артикул/.test(h) && i !== iNm);
+  const extras = Object.fromEntries(Object.entries({
+    fulfillment: /^фулфилмент(?:,.*)?$/,
+    extra: /^доп(?:\.|олнительные)\s*затраты(?:,.*)?$/,
+    defectRate: /^брак(?:,.*)?$/,
+    marketing: /^внешний маркетинг(?:,.*)?$/,
+  }).map(([key, pattern]) => [key, head.findIndex(h => pattern.test(h.trim()))]));
   if (iNm < 0 || iCost < 0) throw new Error('в таблице себестоимости нет столбцов «Артикул ВБ» и «С/С»');
   const out = {};
   for (const r of rows.slice(1)) {
     const nm = String(r[iNm] || '').replace(/\D/g, '');
     const cost = +String(r[iCost] || '').replace(/\s/g, '').replace(',', '.');
-    if (nm && cost) out[nm] = { cost, name: String(r[iName] || '').trim() };
+    if (!nm || !cost) continue;
+    const item = out[nm] = { cost, name: String(r[iName] || '').trim() };
+    for (const [key, index] of Object.entries(extras)) {
+      const value = String(r[index] ?? '').trim();
+      const amount = Number(value.replace(/[\s%₽]/g, '').replace(',', '.'));
+      if (value && Number.isFinite(amount) && amount >= 0 && (key !== 'defectRate' || amount <= 100)) {
+        item[key] = key === 'defectRate' ? amount / 100 : amount;
+      }
+    }
   }
   return out;
 }
@@ -357,10 +377,10 @@ async function main() {
     });
 
     await step('финансы (выручка, комиссия, логистика)', async () => {
-      const back = C.finTracksReconciledCosts ? -7 : -30;
+      const back = C.finTracksSalesBeforeSpp ? -7 : -30;
       const f = await getFinance(cab.token, addDays(today, back), addDays(today, -1));
       for (const [nm, days] of Object.entries(f)) Object.assign((C.fin[nm] ||= {}), days);
-      if (Object.keys(f).length) C.finTracksReconciledCosts = true;
+      if (Object.keys(f).length) C.finTracksSalesBeforeSpp = true;
     });
 
     // чистка старого
