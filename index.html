@@ -174,12 +174,14 @@ function calc(C, nm, days) {
   const f = C.funnel[nm] || {}, o = C.orders[nm] || {}, a = (C.ads || {})[nm] || {}, fi = (C.fin || {})[nm] || {};
   const s = { open: 0, cart: 0, fOrder: 0, fOrderSum: 0, buyout: 0, buyoutSum: 0, oCount: 0, oSum: 0, views: 0, clicks: 0, spend: 0, atbs: 0, adOrders: 0, adSum: 0, qty: 0, retail: 0, forPay: 0, logistics: 0, other: 0, finDays: 0 };
   let sales = 0, salesDays = 0;
+  s.legacyFinance = false;
   for (const d of days) {
     const x = f[d]; if (x) { s.open += x.open; s.cart += x.cart; s.fOrder += x.order; s.fOrderSum += x.orderSum; s.buyout += x.buyout; s.buyoutSum += x.buyoutSum; }
     const y = o[d]; if (y) { s.oCount += y.count; s.oSum += y.sum; }
     const z = a[d]; if (z) { s.views += z.views; s.clicks += z.clicks; s.spend += z.sum; s.atbs += z.atbs; s.adOrders += z.orders; s.adSum += z.sumPrice; }
     const w = fi[d]; if (w) { s.qty += w.qty; s.retail += w.retail; s.forPay += w.forPay; s.logistics += w.logistics; s.other += w.other; s.finDays++; }
     if (Number.isFinite(w?.sales)) { sales += w.sales; salesDays++; }
+    if (w && !w.costsReconciled) s.legacyFinance = true;
   }
   const costRow = (C.costs || {})[nm];
   s.cost = costRow ? costRow.cost : null;
@@ -275,6 +277,9 @@ function render() {
   let notes = '';
   if (C.errors?.length) notes += `<div class="note"><b>Не всё загрузилось при последнем обновлении</b> — догрузится в следующие запуски:<br>${C.errors.map(esc).join('<br>')}</div>`;
   if (T.noCost) notes += `<div class="note">У ${T.noCost} товаров с продажами нет себестоимости в таблице — маржа по ним не считается.</div>`;
+  if (list.some(r => r.legacyFinance) || (whole && calc(C, '0', periodDays().days).legacyFinance)) {
+    notes += '<div class="note">Маржа предварительная: часть финансовых данных загружена до исправления учёта логистики, хранения и приёмки WB.</div>';
+  }
   if (T.margin != null && T.marginSales == null) notes += '<div class="note">Процент маржи появится, когда WB передаст продажи за выбранный период.</div>';
   $('#notes').innerHTML = notes;
 
