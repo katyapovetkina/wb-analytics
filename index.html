@@ -270,6 +270,12 @@ function totals(list, C, whole, days = periodDays().days) {
   }
   T.noCost = list.filter(r => r.cost == null && (r.orders || r.retail)).length;
   T.marginPct = T.margin != null && T.marginSales > 0 ? pct(T.margin, T.marginSales) : null;
+  const comparable = withM.filter(r => Number.isFinite(r.sales));
+  const comparableSales = comparable.reduce((sum, r) => sum + r.sales, 0);
+  T.partialMarginPct = T.marginPct == null && comparableSales > 0
+    ? pct(comparable.reduce((sum, r) => sum + r.margin, 0), comparableSales) : null;
+  T.partialMarginCount = comparable.length;
+  T.marginCount = withM.length;
   T.drr = pct(T.spend, T.ordersSum); T.buyPct = pct(T.buyout, T.fOrder);
   T.ctr = pct(T.clicks, T.views); T.cpc = T.clicks ? T.spend / T.clicks : null; T.cpo = T.adOrders ? T.spend / T.adOrders : null;
   T.cr1 = pct(T.cart, T.open); T.crAll = pct(T.fOrder, T.open);
@@ -315,7 +321,11 @@ function render() {
     notes += '<div class="note">Маржа появится после повторной выгрузки расходов WB за выбранный период.</div>';
   }
   if (list.some(r => r.missingExternalCosts)) notes += '<div class="note">По части товаров отсутствуют данные о фулфилменте, браке, внешнем маркетинге или дополнительных расходах. Маржа учитывает только заполненные расходы.</div>';
-  if (T.margin != null && T.marginSales == null) notes += '<div class="note">Процент маржи появится, когда WB передаст продажи за выбранный период.</div>';
+  if (T.partialMarginPct != null) {
+    notes += '<div class="note">Маржа в процентах по всему кабинету появится после загрузки недостающих данных WB. Доступный процент ниже рассчитан по товарам с ценой до СПП и себестоимостью, без общих расходов без артикула.</div>';
+  } else if (T.margin != null && T.marginSales == null) {
+    notes += '<div class="note">Процент маржи появится, когда WB передаст продажи за выбранный период.</div>';
+  }
   $('#notes').innerHTML = notes;
 
   if (TAB === 'overview') renderOverview(C, list, T, whole);
@@ -380,6 +390,8 @@ function renderOverview(C, list, T, whole) {
     kpi('Заказы', rub(T.ordersSum), `<small class="mute">${fmt(T.orders)} шт · сегодня ${fmt(T.today)}, вчера ${fmt(T.yesterday)}</small><br>${delta(T.ordersSum, T.prevOrdersSum)}`),
     kpi('Выручка (выкупы)', rub(T.revenue), `<small class="mute">% выкупа ${fp(T.buyPct)}</small>`),
     kpi('Маржа от продаж', fp(T.marginPct), `<small class="${cls(T.margin)}">${rub(T.margin)}</small>${T.marginSales == null ? '' : ` <small class="mute">· продажи до СПП ${rub(T.marginSales)}</small>`}`),
+    T.partialMarginPct == null ? '' : kpi('Маржа по товарам с данными', fp(T.partialMarginPct),
+      `<small class="mute">${T.partialMarginCount} из ${T.marginCount} товаров с рассчитанной маржой в ₽</small>`),
     kpi('Реклама', rub(T.spend), `<small class="mute">ДРР ${fp(T.drr)} от заказов</small><br>${delta(T.spend, T.prevSpend)}`),
     kpi('Конверсия в заказ', fp(T.crAll), `<small class="mute">в корзину ${fp(T.cr1)} · переходов ${fmt(T.open)}</small>`),
     kpi('Остаток', fmt(T.stock) + ' шт', `<small class="mute">в пути к клиенту ${fmt(T.toClient)}</small>`),
