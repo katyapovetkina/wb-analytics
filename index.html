@@ -87,6 +87,7 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
 
   <section id="t-overview">
     <div class="kpis" id="kpis"></div>
+    <div id="margin-breakdown"></div>
     <div class="panel"><div class="ptitle"><b>Воронка за период</b><span class="mute">все выбранные товары</span></div><div class="funnel" id="funnel"></div></div>
     <div class="grid2">
       <div class="panel"><div class="ptitle"><b>Заказы, реклама и маржа по дням</b></div><canvas id="chMoney" height="150"></canvas></div>
@@ -176,6 +177,8 @@ function calc(C, nm, days) {
   const f = C.funnel[nm] || {}, o = C.orders[nm] || {}, a = (C.ads || {})[nm] || {}, fi = (C.fin || {})[nm] || {};
   const s = { open: 0, cart: 0, fOrder: 0, fOrderSum: 0, buyout: 0, buyoutSum: 0, oCount: 0, oSum: 0, views: 0, clicks: 0, spend: 0, atbs: 0, adOrders: 0, adSum: 0, qty: 0, retail: 0, forPay: 0, logistics: 0, other: 0, finDays: 0 };
   let sales = 0, salesDays = 0, soldQty = 0;
+  const unit = { forPaySales: 0, commission: 0, acquiring: 0, storage: 0, outbound: 0, inbound: 0, shipments: 0, unknownShipments: 0 };
+  let unitDays = 0;
   s.legacyFinance = false;
   for (const d of days) {
     const x = f[d]; if (x) { s.open += x.open; s.cart += x.cart; s.fOrder += x.order; s.fOrderSum += x.orderSum; s.buyout += x.buyout; s.buyoutSum += x.buyoutSum; }
@@ -184,6 +187,10 @@ function calc(C, nm, days) {
     const w = fi[d]; if (w) { s.qty += w.qty; s.retail += w.retail; s.forPay += w.forPay; s.logistics += w.logistics; s.other += w.other; s.finDays++; }
     if (Number.isFinite(w?.salesBeforeSpp)) { sales += w.salesBeforeSpp; salesDays++; }
     if (w) soldQty += w.soldQty ?? Math.max(0, w.qty);
+    if (w?.unitCosts) {
+      unitDays++;
+      for (const key of Object.keys(unit)) unit[key] += w.unitCosts[key] ?? 0;
+    }
     if (w && !w.costsReconciled) s.legacyFinance = true;
   }
   const costRow = (C.costs || {})[nm];
@@ -192,16 +199,25 @@ function calc(C, nm, days) {
   s.ordersSum = s.oSum || s.fOrderSum;
   s.hasFin = s.finDays > 0;
   s.sales = s.hasFin && salesDays === s.finDays ? sales : null;
+  s.soldQty = soldQty;
+  s.unitCosts = s.hasFin && unitDays === s.finDays ? unit : null;
   s.revenue = s.hasFin ? s.retail : (s.buyoutSum || null);
   s.buyPct = s.fOrder ? s.buyout / s.fOrder * 100 : null;
   s.cogs = s.cost == null ? null : s.cost * (s.hasFin ? s.qty : s.buyout);
   const rate = vatRate();
   s.vat = s.retail * rate / (1 + rate);
   s.tax = (s.retail - s.vat) * taxRate();
-  const externalRates = [costRow?.fulfillment, costRow?.extra, costRow?.marketing,
+  const separateFbs = costRow?.fbsHandling != null || costRow?.fbsDelivery != null;
+  s.fbsHandling = s.unitCosts && costRow?.fbsHandling != null ? unit.shipments * costRow.fbsHandling : null;
+  s.fbsDelivery = s.unitCosts && costRow?.fbsDelivery != null ? unit.shipments * costRow.fbsDelivery : null;
+  s.fbsPreparation = costRow?.fbsPreparation ?? null;
+  s.fbsCosts = separateFbs && s.unitCosts ? (s.fbsHandling ?? 0) + (s.fbsDelivery ?? 0) : null;
+  const externalRates = [separateFbs ? 0 : costRow?.fulfillment, costRow?.extra, costRow?.marketing,
     s.cost == null || costRow?.defectRate == null ? null : s.cost * costRow.defectRate];
-  s.externalCosts = soldQty * externalRates.reduce((sum, value) => sum + (value ?? 0), 0);
-  s.missingExternalCosts = soldQty > 0 && externalRates.some(value => value == null);
+  s.externalCosts = soldQty * externalRates.reduce((sum, value) => sum + (value ?? 0), 0) + (s.fbsCosts ?? 0);
+  s.missingExternalCosts = soldQty > 0 && externalRates.some(value => value == null) ||
+    separateFbs && (!s.unitCosts || unit.unknownShipments > 0 ||
+      unit.shipments > 0 && (costRow.fbsHandling == null || costRow.fbsDelivery == null));
   s.margin = s.hasFin && !s.legacyFinance && s.cost != null
     ? s.forPay - s.logistics - s.other - s.cogs - s.spend - s.tax - s.vat - s.externalCosts : null;
   s.marginPct = s.margin != null && s.sales > 0 ? pct(s.margin, s.sales) : null;
@@ -310,6 +326,54 @@ function render() {
 const delta = (cur, prev) => { if (cur == null || prev == null || !prev) return ''; const d = (cur - prev) / Math.abs(prev) * 100; return `<small class="${cls(d)}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(0)}% к пред. периоду</small>`; };
 const kpi = (label, value, sub = '') => `<div class="kpi"><span class="mute">${label}</span><b>${value}</b>${sub}</div>`;
 
+function marginBreakdown(C, products, report) {
+  const eligible = products.filter(row => row.margin != null);
+  const sum = key => eligible.reduce((total, row) => total + (row[key] ?? 0), 0);
+  const units = sum('qty');
+  const per = amount => amount != null && units > 0 ? rub(amount / units) : '—';
+  const finance = eligible.length && eligible.every(row => row.unitCosts)
+    ? eligible.reduce((total, row) => {
+      for (const [key, value] of Object.entries(row.unitCosts)) total[key] = (total[key] ?? 0) + value;
+      return total;
+    }, {}) : null;
+  const sales = report.marginSales ?? report.sales;
+  const sold = sum('soldQty');
+  const adDays = range(mskDay(), 60);
+  const withHistory = products.map(row => calc(C, row.nm, adDays));
+  const historySum = key => withHistory.reduce((total, row) => total + row[key], 0);
+  const rows = [
+    ['Средняя цена продажи до СПП', sales != null && sold > 0 ? rub(sales / sold) : '—'],
+    ['Себестоимость на выкуп', per(eligible.length ? sum('cogs') : null)],
+    ['Разница между ценой и выплатой WB, %', fp(finance && sales > 0 ? pct(sales - finance.forPaySales, sales) : null)],
+    ['Вознаграждение WB по отчёту на выкуп', per(finance?.commission)],
+    ['Эквайринг по отчёту на выкуп', per(finance?.acquiring)],
+    ['Логистика туда на выкуп', per(finance?.outbound)],
+    ['Логистика обратно на выкуп', per(finance?.inbound)],
+    ['Логистика без разбивки на выкуп', per(finance ? sum('logistics') - finance.outbound - finance.inbound : null)],
+    ['Логистика всего на выкуп', per(eligible.length ? sum('logistics') : null)],
+    ['Выкуп по данным воронки', fp(report.buyPct)],
+    ['ДРР за 60 дней от заказов', fp(pct(historySum('spend'), historySum('ordersSum')))],
+    ['Хранение на выкуп', per(finance?.storage)],
+    ['К перечислению WB на выкуп', per(eligible.length ? sum('forPay') : null)],
+    ['ФФ обработка FBS на выкуп', per(eligible.some(row => row.fbsHandling != null) ? sum('fbsHandling') : null)],
+    ['ФФ доставка FBS на выкуп', per(eligible.some(row => row.fbsDelivery != null) ? sum('fbsDelivery') : null)],
+    ['ФФ подготовка FBS в себестоимости, ₽/шт', products.length === 1 ? rub(products[0].fbsPreparation) : 'По артикулам'],
+    ['ФФ обработка и доставка FBS на выкуп', per(eligible.some(row => row.fbsCosts != null) ? sum('fbsCosts') : null)],
+    ['Расходы вне WB на выкуп, включая ФФ', per(eligible.some(row => !row.missingExternalCosts || row.externalCosts) ? sum('externalCosts') : null)],
+    ['Реклама WB на выкуп', per(eligible.length ? sum('spend') : null)],
+    ['Налог и НДС на выкуп', per(eligible.length ? sum('tax') + sum('vat') : null)],
+    ['Прочие удержания WB на выкуп', per(finance ? sum('other') - finance.storage : null)],
+    ['Общие расходы кабинета без артикула на выкуп', per(report.cabinetCosts)],
+    ['Чистая маржа на выкуп', per(report.margin)],
+    ['Маржа от продаж до СПП', fp(report.marginPct)],
+    ['Безубыточный ДРР от продаж до СПП', fp(report.margin != null && sales > 0 ? pct(report.margin + sum('spend'), sales) : null)],
+  ];
+  return `<details class="panel"><summary>Статьи маржи на выкуп</summary>
+    <p class="mute">Расходы делятся на выкупы за вычетом возвратов. Комиссия и эквайринг учтены в сумме к перечислению. ФФ-подготовка, включённая в себестоимость, входит в её сумму.</p>
+    <div class="tablewrap"><table><tbody>${rows.map(([label, value]) =>
+      `<tr><th class="l" scope="row">${label}</th><td>${value}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
+
 // ---------- Обзор ----------
 function renderOverview(C, list, T, whole) {
   $('#kpis').innerHTML = [
@@ -320,6 +384,7 @@ function renderOverview(C, list, T, whole) {
     kpi('Конверсия в заказ', fp(T.crAll), `<small class="mute">в корзину ${fp(T.cr1)} · переходов ${fmt(T.open)}</small>`),
     kpi('Остаток', fmt(T.stock) + ' шт', `<small class="mute">в пути к клиенту ${fmt(T.toClient)}</small>`),
   ].join('');
+  $('#margin-breakdown').innerHTML = marginBreakdown(C, list, T);
   const steps = [['Переходы', T.open], ['Корзина', T.cart], ['Заказы', T.fOrder], ['Выкупы', T.buyout]], mx = Math.max(T.open, 1);
   $('#funnel').innerHTML = steps.map(([n, v], i) => (i ? `<div class="farrow">→<b>${fp(pct(v, steps[i - 1][1]))}</b>конверсия</div>` : '') +
     `<div class="fstep"><div class="fbar" style="width:${Math.max(25, v / mx * 100)}%"><b>${fmt(v)}</b></div><div class="mute">${n}</div></div>`).join('');
@@ -483,6 +548,7 @@ function detail(nm) {
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
     ${s.hasFin && !s.legacyFinance ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама WB ${rub(s.spend)} − НДС ${rub(s.vat)} − налог ${rub(s.tax)} − расходы вне WB ${rub(s.externalCosts)}.</div>` : ''}
+    ${marginBreakdown(C, [{ ...s, nm }], s)}
     ${articleFunnel(C, nm, days)}
     <h3>Главное фото по дням</h3>
     <div class="photos">${ph.length ? ph.map((p, i) => `<figure class="${i === ph.length - 1 ? 'cur' : ''}"><a href="${esc(p.url)}" target="_blank"><img src="${esc(p.thumb || p.url)}" loading="lazy"></a><figcaption>${i === 0 ? 'с ' : 'смена '}${ddmm(p.date)}<br><span class="mute">${p.count || ''} фото</span></figcaption></figure>`).join('') : '<span class="mute">нет данных</span>'}</div>

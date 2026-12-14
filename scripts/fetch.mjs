@@ -223,8 +223,21 @@ async function getFinance(token, start, end) {
       const a = ((out[nm] ||= {})[date] ||= { qty: 0, soldQty: 0, salesBeforeSpp: 0, retail: 0, forPay: 0, logistics: 0, other: 0, costsReconciled: true });
       const amount = g('retailAmount', 'retail_amount');
       const quantity = g('quantity');
+      const logistics = g('deliveryService', 'deliveryRub', 'delivery_rub');
+      const outbound = g('deliveryAmount', 'delivery_amount', 'delivery_cnt');
+      const inbound = g('returnAmount', 'return_amount');
+      const scheme = s('deliveryMethod', 'delivery_method').toLowerCase();
+      a.unitCosts ||= { forPaySales: 0, commission: 0, acquiring: 0, storage: 0, outbound: 0, inbound: 0, shipments: 0, unknownShipments: 0 };
+      a.unitCosts.commission += sign * g('ppvzSalesCommission', 'ppvz_sales_commission');
+      a.unitCosts.acquiring += sign * g('acquiringFee', 'acquiring_fee');
+      if (outbound > 0 && !inbound) a.unitCosts.outbound += logistics;
+      if (inbound > 0 && !outbound) a.unitCosts.inbound += logistics;
+      if (/\bfbs\b|маркетплейс/.test(scheme)) a.unitCosts.shipments += outbound;
+      else if (!/\bfbo\b|\bfbw\b|склад\s*(wb|вб|вайлдберриз)/.test(scheme)) a.unitCosts.unknownShipments += outbound;
+      a.unitCosts.storage += g('paidStorage', 'storageFee', 'storage_fee');
       a.qty += sign * quantity;
       if (sign === 1) {
+        a.unitCosts.forPaySales += g('forPay', 'ppvz_for_pay');
         const sellerPrice = g('retailPriceWithDisc', 'retail_price_withdisc_rub') ||
           g('retailPrice', 'retail_price');
         a.soldQty += quantity;
@@ -233,7 +246,7 @@ async function getFinance(token, start, end) {
       }
       a.retail += sign * amount;
       a.forPay += sign * g('forPay', 'ppvz_for_pay');
-      a.logistics += g('deliveryService', 'deliveryRub', 'delivery_rub');
+      a.logistics += logistics;
       a.other += g('paidStorage', 'storageFee', 'storage_fee') + g('penalty') +
         g('paidAcceptance', 'acceptance') + g('deduction') + g('additionalPayment', 'additional_payment') +
         sign * (g('cashbackAmount') + g('cashbackCommissionChange'));
@@ -272,6 +285,9 @@ async function getCosts(url) {
   const iName = head.findIndex((h, i) => /артикул/.test(h) && i !== iNm);
   const extras = Object.fromEntries(Object.entries({
     fulfillment: /^фулфилмент(?:,.*)?$/,
+    fbsHandling: /^(?:фф|фулфилмент)[\s-]+обработка(?:[\s,].*)?$/,
+    fbsDelivery: /^(?:фф|фулфилмент)[\s-]+доставка(?:[\s,].*)?$/,
+    fbsPreparation: /^(?:фф|фулфилмент)[\s-]+подготовка(?:[\s,].*)?$/,
     extra: /^доп(?:\.|олнительные)\s*затраты(?:,.*)?$/,
     defectRate: /^брак(?:,.*)?$/,
     marketing: /^внешний маркетинг(?:,.*)?$/,
@@ -378,11 +394,11 @@ async function main() {
     });
 
     await step('финансы (выручка, комиссия, логистика)', async () => {
-      const back = C.finTracksSalesBeforeSpp ? -7 : -30;
+      const back = C.finTracksUnitCosts ? -7 : -30;
       const f = await getFinance(cab.token, addDays(today, back), addDays(today, -1));
       for (const [nm, days] of Object.entries(f)) Object.assign((C.fin[nm] ||= {}), days);
       const financeDays = Object.values(f).flatMap(days => Object.values(days));
-      if (financeDays.length) C.finTracksSalesBeforeSpp = true;
+      if (financeDays.length) C.finTracksUnitCosts = true;
       const withoutPrice = financeDays.filter(value => value.salesBeforeSpp == null).length;
       console.log(`    Финансы WB: ${financeDays.length} строк по артикулам и датам, из них ${withoutPrice} без цены до СПП.`);
     });
