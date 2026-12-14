@@ -225,7 +225,8 @@ async function getFinance(token, start, end) {
       const quantity = g('quantity');
       a.qty += sign * quantity;
       if (sign === 1) {
-        const sellerPrice = g('retailPriceWithDisc', 'retail_price_withdisc_rub', 'retailPrice', 'retail_price');
+        const sellerPrice = g('retailPriceWithDisc', 'retail_price_withdisc_rub') ||
+          g('retailPrice', 'retail_price');
         a.soldQty += quantity;
         if (sellerPrice > 0 && a.salesBeforeSpp != null) a.salesBeforeSpp += sellerPrice * quantity;
         else if (quantity > 0) a.salesBeforeSpp = null;
@@ -380,7 +381,10 @@ async function main() {
       const back = C.finTracksSalesBeforeSpp ? -7 : -30;
       const f = await getFinance(cab.token, addDays(today, back), addDays(today, -1));
       for (const [nm, days] of Object.entries(f)) Object.assign((C.fin[nm] ||= {}), days);
-      if (Object.keys(f).length) C.finTracksSalesBeforeSpp = true;
+      const financeDays = Object.values(f).flatMap(days => Object.values(days));
+      if (financeDays.length) C.finTracksSalesBeforeSpp = true;
+      const withoutPrice = financeDays.filter(value => value.salesBeforeSpp == null).length;
+      console.log(`    Финансы WB: ${financeDays.length} строк по артикулам и датам, из них ${withoutPrice} без цены до СПП.`);
     });
 
     // чистка старого
