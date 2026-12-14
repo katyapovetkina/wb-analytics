@@ -336,6 +336,69 @@ function render() {
 const delta = (cur, prev) => { if (cur == null || prev == null || !prev) return ''; const d = (cur - prev) / Math.abs(prev) * 100; return `<small class="${cls(d)}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(0)}% к пред. периоду</small>`; };
 const kpi = (label, value, sub = '') => `<div class="kpi"><span class="mute">${label}</span><b>${value}</b>${sub}</div>`;
 
+function forecastMargin(C, nm, period, referenceDays, cohortDays) {
+  const cohort = calc(C, nm, cohortDays);
+  const finance = C.fin?.[nm] || {};
+  const financialDays = referenceDays.filter(day => finance[day]?.costsReconciled);
+  const history = calc(C, nm, financialDays);
+  if (!cohort.fOrder || !cohort.buyout || !period.orders || !period.ordersSum ||
+      !(history.sales > 0) || !(history.qty > 0) || !history.unitCosts || period.cost == null) return null;
+
+  const buyRate = Math.min(cohort.buyout / cohort.fOrder, 1);
+  const buyouts = period.orders * buyRate;
+  const sales = period.ordersSum * buyRate;
+  const payment = sales * history.unitCosts.forPaySales / history.sales;
+  const logistics = buyouts * history.logistics / history.qty;
+  const storage = history.unitCosts.storage / referenceDays.length * period.days;
+  const other = buyouts * (history.other - history.unitCosts.storage) / history.qty;
+  const external = buyouts * history.externalCosts / history.qty;
+  const cost = period.cost * buyouts;
+  const realized = sales * history.retail / history.qty / (history.sales / history.soldQty);
+  const vat = realized * vatRate() / (1 + vatRate());
+  const tax = (realized - vat) * taxRate();
+  const margin = payment - logistics - storage - other - external - cost - period.spend - vat - tax;
+  return { buyouts, sales, payment, logistics, storage, other, external, cost, spend: period.spend, vat, tax, margin,
+    missingExternal: history.missingExternalCosts };
+}
+
+function forecastBreakdown(C, products, days, cabinetCosts = 0) {
+  const end = days.at(-1);
+  const referenceDays = range(addDays(end, -1), 30);
+  const cohortDays = range(addDays(end, -7), 60);
+  const ordered = products.filter(row => row.orders > 0);
+  const adWithoutOrders = products.filter(row => !row.orders).reduce((total, row) => total + row.spend, 0);
+  const forecasts = ordered
+    .map(row => forecastMargin(C, row.nm, { ...row, days: days.length }, referenceDays, cohortDays))
+    .filter(Boolean);
+  if (!forecasts.length) return '<p class="mute">Для прогноза нужны заказы, история выкупов и финансовый отчёт WB с себестоимостью.</p>';
+  const sum = key => forecasts.reduce((total, forecast) => total + forecast[key], 0);
+  const sales = sum('sales');
+  const margin = sum('margin') - cabinetCosts - adWithoutOrders;
+  const partial = forecasts.length < ordered.length;
+  const rows = [
+    ['Ожидаемые выкупы', fmt(sum('buyouts'))],
+    ['Ожидаемые продажи до СПП', rub(sales)],
+    ['К перечислению после комиссии и эквайринга', rub(sum('payment'))],
+    ['Себестоимость', rub(sum('cost'))],
+    ['Логистика с возвратами', rub(sum('logistics'))],
+    ['Хранение', rub(sum('storage'))],
+    ['Прочие удержания WB', rub(sum('other'))],
+    ['Расходы вне WB, включая ФФ', rub(sum('external'))],
+    ['Реклама WB', rub(sum('spend') + adWithoutOrders)],
+    ['ДРР от прогнозных продаж', fp(pct(sum('spend') + adWithoutOrders, sales))],
+    ['Налог и НДС', rub(sum('tax') + sum('vat'))],
+    ['Общие расходы кабинета без артикула', rub(cabinetCosts)],
+    ['Чистая маржа, прогноз', rub(margin)],
+    ['Маржа на выкуп, прогноз', rub(margin / sum('buyouts'))],
+  ];
+  return `<details class="panel"><summary>Прогноз маржи от продаж — <strong>${fp(pct(margin, sales))}</strong>${partial ? ' · неполный охват' : ''}</summary>
+    <p class="mute">Заказы за выбранный период × доля выкупа по истории воронки. Заказы последних 7 дней исключены из оценки доли выкупа. Расходы на выкуп оценены по финансовому отчёту WB за предыдущие 30 дней.</p>
+    ${partial ? `<p class="mute">Рассчитано для ${forecasts.length} из ${ordered.length} артикулов с заказами.</p>` : ''}
+    ${forecasts.some(row => row.missingExternal) ? '<p class="mute">Часть расходов вне WB отсутствует в таблице себестоимости.</p>' : ''}
+    <div class="tablewrap"><table><tbody>${rows.map(([label, value]) =>
+      `<tr><th class="l" scope="row">${label}</th><td>${value}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
+
 function marginBreakdown(C, products, report) {
   const eligible = products.filter(row => row.margin != null);
   const sum = key => eligible.reduce((total, row) => total + (row[key] ?? 0), 0);
@@ -396,7 +459,10 @@ function renderOverview(C, list, T, whole) {
     kpi('Конверсия в заказ', fp(T.crAll), `<small class="mute">в корзину ${fp(T.cr1)} · переходов ${fmt(T.open)}</small>`),
     kpi('Остаток', fmt(T.stock) + ' шт', `<small class="mute">в пути к клиенту ${fmt(T.toClient)}</small>`),
   ].join('');
-  $('#margin-breakdown').innerHTML = marginBreakdown(C, list, T);
+  const selectedDays = periodDays().days;
+  const commonCosts = whole ? calc(C, '0', selectedDays) : null;
+  $('#margin-breakdown').innerHTML = forecastBreakdown(C, list, selectedDays,
+    commonCosts && !commonCosts.legacyFinance ? commonCosts.other + commonCosts.logistics : 0) + marginBreakdown(C, list, T);
   const steps = [['Переходы', T.open], ['Корзина', T.cart], ['Заказы', T.fOrder], ['Выкупы', T.buyout]], mx = Math.max(T.open, 1);
   $('#funnel').innerHTML = steps.map(([n, v], i) => (i ? `<div class="farrow">→<b>${fp(pct(v, steps[i - 1][1]))}</b>конверсия</div>` : '') +
     `<div class="fstep"><div class="fbar" style="width:${Math.max(25, v / mx * 100)}%"><b>${fmt(v)}</b></div><div class="mute">${n}</div></div>`).join('');
@@ -560,6 +626,7 @@ function detail(nm) {
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
     ${s.hasFin && !s.legacyFinance ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама WB ${rub(s.spend)} − НДС ${rub(s.vat)} − налог ${rub(s.tax)} − расходы вне WB ${rub(s.externalCosts)}.</div>` : ''}
+    ${forecastBreakdown(C, [{ ...s, nm }], days)}
     ${marginBreakdown(C, [{ ...s, nm }], s)}
     ${articleFunnel(C, nm, days)}
     <h3>Главное фото по дням</h3>
