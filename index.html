@@ -449,12 +449,14 @@ function marginBreakdown(C, products, report) {
 }
 
 // ---------- Обзор ----------
-function cabinetMargin(C) {
+function periodMargin(C, article = null) {
   const factDays = range('2026-12-13', 7);
   const today = mskDay();
-  const articles = nmList(C);
+  const whole = article == null;
+  const scope = whole ? 'кабинета' : 'артикула';
+  const articles = whole ? nmList(C) : [article];
   const facts = articles.map(nm => calc(C, nm, factDays));
-  const fact = totals(facts, C, true, factDays);
+  const fact = totals(facts, C, whole, factDays);
   const uncovered = factDays.filter(day => !C.finCoverage?.[day]);
   const missingCosts = facts.some(row => row.missingExternalCosts || row.hasFin && row.margin == null);
   const missingPrices = facts.some(row => row.hasFin && row.sales == null);
@@ -463,20 +465,21 @@ function cabinetMargin(C) {
   const actual = complete ? pct(fact.margin - adWithoutFin, fact.marginSales) : null;
   const issues = [
     uncovered.length && 'не подтверждена загрузка отчёта за все дни',
-    missingCosts && 'не заполнены расходы по части артикулов',
+    missingCosts && 'не заполнены данные о расходах',
     missingPrices && 'в отчёте есть строки без суммы продаж до СПП',
     fact.marginPct == null && 'процент по всем продажам пока недоступен',
   ].filter(Boolean);
   const orders = articles.map(nm => ({ ...calc(C, nm, [today]), nm }));
-  const common = calc(C, '0', [today]);
-  return `<section class="panel"><b>Фактическая маржа кабинета · 7–13 декабря 2026 · ${fp(actual)}</b>
+  const common = whole ? calc(C, '0', [today]) : null;
+  const commonCosts = common && !common.legacyFinance ? common.other + common.logistics : 0;
+  return `<section class="panel"><b>Фактическая маржа ${scope} · 7–13 декабря 2026 · ${fp(actual)}</b>
     <p class="mute">${complete ? `Чистая маржа ${rub(fact.margin - adWithoutFin)} от продаж до СПП ${rub(fact.marginSales)}` : issues.join(' · ')}</p></section>
-    ${forecastBreakdown(C, orders, [today], common.legacyFinance ? 0 : common.other + common.logistics,
-      `Прогноз маржи кабинета · сегодня, ${ddmm(today)}`)}`;
+    ${forecastBreakdown(C, orders, [today], commonCosts,
+      `Прогноз маржи ${scope} · сегодня, ${ddmm(today)}`)}`;
 }
 
 function renderOverview(C, list, T, whole) {
-  $('#cabinet-margin').innerHTML = cabinetMargin(C);
+  $('#cabinet-margin').innerHTML = periodMargin(C);
   $('#kpis').innerHTML = [
     kpi('Заказы', rub(T.ordersSum), `<small class="mute">${fmt(T.orders)} шт · сегодня ${fmt(T.today)}, вчера ${fmt(T.yesterday)}</small><br>${delta(T.ordersSum, T.prevOrdersSum)}`),
     kpi('Выручка (выкупы)', rub(T.revenue), `<small class="mute">% выкупа ${fp(T.buyPct)}</small>`),
@@ -654,7 +657,7 @@ function detail(nm) {
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
     ${s.hasFin && !s.legacyFinance ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама WB ${rub(s.spend)} − НДС ${rub(s.vat)} − налог ${rub(s.tax)} − расходы вне WB ${rub(s.externalCosts)}.</div>` : ''}
-    ${forecastBreakdown(C, [{ ...s, nm }], days)}
+    ${periodMargin(C, nm)}
     ${marginBreakdown(C, [{ ...s, nm }], s)}
     ${articleFunnel(C, nm, days)}
     <h3>Главное фото по дням</h3>
