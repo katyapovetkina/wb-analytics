@@ -394,9 +394,17 @@ async function main() {
     });
 
     await step('финансы (выручка, комиссия, логистика)', async () => {
-      const back = C.finTracksUnitCosts ? -7 : -30;
-      const f = await getFinance(cab.token, addDays(today, back), addDays(today, -1));
-      for (const [nm, days] of Object.entries(f)) Object.assign((C.fin[nm] ||= {}), days);
+      let start = addDays(today, C.finTracksUnitCosts ? -7 : -30);
+      const end = addDays(today, -1);
+      const coverage = C.finCoverage ||= {};
+      const factStart = '2026-12-07';
+      if (factStart >= addDays(today, -30) && start > factStart &&
+          Array.from({ length: 7 }, (_, i) => addDays(factStart, i)).some(day => !coverage[day])) start = factStart;
+      const f = await getFinance(cab.token, start, end);
+      for (const [nm, days] of Object.entries(f)) {
+        Object.assign((C.fin[nm] ||= {}), days);
+        for (const day of Object.keys(days)) if (day >= start && day <= end) coverage[day] = true;
+      }
       const financeDays = Object.values(f).flatMap(days => Object.values(days));
       if (financeDays.length) C.finTracksUnitCosts = true;
       const withoutPrice = financeDays.filter(value => value.salesBeforeSpp == null).length;
@@ -406,6 +414,7 @@ async function main() {
     // чистка старого
     for (const key of ['funnel', 'orders', 'stocks', 'ads', 'adCmp', 'fin']) for (const nm of Object.keys(C[key]))
       for (const d of Object.keys(C[key][nm])) if (d < cutoff) delete C[key][nm][d];
+    for (const day of Object.keys(C.finCoverage || {})) if (day < cutoff) delete C.finCoverage[day];
     C.okSteps = okSteps;
   }
 
