@@ -365,7 +365,7 @@ function forecastMargin(C, nm, period, referenceDays, cohortDays) {
 function forecastBreakdown(C, products, days, cabinetCosts = 0, label = 'Прогноз маржи от продаж') {
   const end = days.at(-1);
   const referenceDays = range(addDays(end, -1), 30);
-  const cohortDays = range(addDays(end, -7), 60);
+  const cohortDays = range(addDays(end, -1), 7);
   const ordered = products.filter(row => row.orders > 0);
   const adWithoutOrders = products.filter(row => !row.orders).reduce((total, row) => total + row.spend, 0);
   const forecasts = ordered
@@ -393,7 +393,7 @@ function forecastBreakdown(C, products, days, cabinetCosts = 0, label = 'Про�
     ['Маржа на выкуп, прогноз', rub(margin / sum('buyouts'))],
   ];
   return `<details class="panel"><summary>${label} — <strong>${fp(pct(margin, sales))}</strong>${partial ? ' · неполный охват' : ''}</summary>
-    <p class="mute">Заказы за выбранный период × доля выкупа по истории воронки. Заказы последних 7 дней исключены из оценки доли выкупа. Расходы на выкуп оценены по финансовому отчёту WB за предыдущие 30 дней.</p>
+    <p class="mute">Прогноз использует долю выкупа по воронке WB за ${ddmm(cohortDays[0])}–${ddmm(cohortDays.at(-1))}. Расходы на выкуп оценены по финансовому отчёту WB за предыдущие 30 дней.</p>
     ${partial ? `<p class="mute">Рассчитано для ${forecasts.length} из ${ordered.length} артикулов с заказами.</p>` : ''}
     ${forecasts.some(row => row.missingExternal) ? '<p class="mute">Часть расходов вне WB отсутствует в таблице себестоимости.</p>' : ''}
     <div class="tablewrap"><table><tbody>${rows.map(([label, value]) =>
