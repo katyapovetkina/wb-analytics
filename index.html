@@ -400,6 +400,47 @@ function forecastBreakdown(C, products, days, cabinetCosts = 0, label = 'Про�
       `<tr><th class="l" scope="row">${label}</th><td>${value}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
 
+// Planning metrics from «Делаем разницу», not realized sales or Otium formulas.
+function rnpPlanningMetrics(products) {
+  const active = products.filter(row => row.orders > 0);
+  const covered = active.filter(row => Number.isFinite(row.buyRate) && row.buyRate >= 0 && row.buyRate <= 1);
+  const sum = (rows, get) => rows.reduce((value, row) => value + get(row), 0);
+  const divide = (a, b) => b > 0 ? a / b : null;
+  const orders = sum(active, row => row.orders);
+  const spend = sum(products, row => row.spend);
+  const expectedBuyouts = covered.length === active.length ? sum(covered, row => row.orders * row.buyRate) : null;
+  const completeAmounts = active.every(row => Number.isFinite(row.ordersSum) && row.ordersSum > 0);
+  const orderAmount = completeAmounts ? sum(active, row => row.ordersSum) : null;
+  const expectedAmount = completeAmounts && expectedBuyouts != null ? sum(covered, row => row.ordersSum * row.buyRate) : null;
+  return { orders, spend, expectedBuyouts, orderAmount, expectedAmount,
+    orderCost: divide(spend, orders), expectedSaleCost: divide(spend, expectedBuyouts),
+    drrOrders: divide(100 * spend, orderAmount), drrExpected: divide(100 * spend, expectedAmount),
+    coverage: [covered.length, active.length] };
+}
+
+function rnpPlanningPanel(C, products, days, scope) {
+  const cohort = range(addDays(days[0], -1), 7);
+  const inputs = products.map(row => {
+    const h = calc(C, row.nm, cohort);
+    return { ...row, buyRate: h.fOrder > 0 && h.buyout >= 0 && h.buyout <= h.fOrder ? h.buyout / h.fOrder : null };
+  });
+  const m = rnpPlanningMetrics(inputs);
+  const [covered, count] = m.coverage;
+  const rows = [
+    ['Все заказы, шт.', fmt(m.orders)], ['Сумма заказов WB', rub(m.orderAmount)],
+    ['Расход на рекламу WB', rub(m.spend)], ['ДРР от заказов', fp(m.drrOrders)],
+    ['Реклама на один заказ (все заказы)', rub(m.orderCost)],
+    ['Ожидаемые выкупы, шт.', m.expectedBuyouts == null ? '—' : m.expectedBuyouts.toLocaleString('ru-RU', { maximumFractionDigits: 1 })],
+    ['Ожидаемая сумма по выкупам', rub(m.expectedAmount)],
+    ['ДРР от ожидаемых выкупов', fp(m.drrExpected)], ['Реклама на ожидаемый выкуп', rub(m.expectedSaleCost)],
+  ];
+  return `<details class="panel"><summary>РНП: плановая эффективность рекламы · ${scope}</summary>
+    <p class="mute">${ddmm(days[0])}–${ddmm(days.at(-1))}. По логике «Делаем разницу»: заказы и их сумма умножаются на долю выкупа каждого артикула за предыдущие 7 дней по воронке WB. По кабинету суммы складываются, затем считаются проценты. Это оценка, не финансовый факт.</p>
+    ${covered < count ? `<p class="mute">Доля выкупа доступна для ${covered} из ${count} артикулов с заказами. Неполный прогноз скрыт.</p>` : ''}
+    <div class="tablewrap"><table><tbody>${rows.map(([label, value]) =>
+      `<tr><th class="l" scope="row">${label}</th><td>${value}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
+
 function marginBreakdown(C, products, report) {
   const eligible = products.filter(row => row.margin != null);
   const sum = key => eligible.reduce((total, row) => total + (row[key] ?? 0), 0);
@@ -493,7 +534,9 @@ function renderOverview(C, list, T, whole) {
   const selectedDays = periodDays().days;
   const commonCosts = whole ? calc(C, '0', selectedDays) : null;
   $('#margin-breakdown').innerHTML = forecastBreakdown(C, list, selectedDays,
-    commonCosts && !commonCosts.legacyFinance ? commonCosts.other + commonCosts.logistics : 0) + marginBreakdown(C, list, T);
+    commonCosts && !commonCosts.legacyFinance ? commonCosts.other + commonCosts.logistics : 0) + marginBreakdown(C, list, T) +
+    rnpPlanningPanel(C, whole ? nmList(C).map(nm => ({ ...calc(C, nm, selectedDays), nm })) : list, selectedDays,
+      whole ? 'весь кабинет' : 'отбор товаров');
   const steps = [['Переходы', T.open], ['Корзина', T.cart], ['Заказы', T.fOrder], ['Выкупы', T.buyout]], mx = Math.max(T.open, 1);
   $('#funnel').innerHTML = steps.map(([n, v], i) => (i ? `<div class="farrow">→<b>${fp(pct(v, steps[i - 1][1]))}</b>конверсия</div>` : '') +
     `<div class="fstep"><div class="fbar" style="width:${Math.max(25, v / mx * 100)}%"><b>${fmt(v)}</b></div><div class="mute">${n}</div></div>`).join('');
@@ -658,6 +701,7 @@ function detail(nm) {
     </div>
     ${s.hasFin && !s.legacyFinance ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама WB ${rub(s.spend)} − НДС ${rub(s.vat)} − налог ${rub(s.tax)} − расходы вне WB ${rub(s.externalCosts)}.</div>` : ''}
     ${periodMargin(C, nm)}
+    ${rnpPlanningPanel(C, [{ ...s, nm }], days, 'артикул')}
     ${marginBreakdown(C, [{ ...s, nm }], s)}
     ${articleFunnel(C, nm, days)}
     <h3>Главное фото по дням</h3>
