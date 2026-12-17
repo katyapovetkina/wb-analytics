@@ -215,6 +215,14 @@ function calc(C, nm, days) {
   s.fbsCosts = separateFbs && s.unitCosts ? (s.fbsHandling ?? 0) + (s.fbsDelivery ?? 0) : null;
   const externalRates = [separateFbs ? 0 : costRow?.fulfillment, costRow?.extra, costRow?.marketing,
     s.cost == null || costRow?.defectRate == null ? null : s.cost * costRow.defectRate];
+  const externalLabels = ['фулфилмент', 'дополнительные затраты', 'внешний маркетинг', 'брак'];
+  s.missingCostFields = soldQty > 0 ? externalLabels.filter((_, i) => externalRates[i] == null) : [];
+  if (s.hasFin && s.cost == null) s.missingCostFields.push('себестоимость');
+  if (separateFbs && unit.shipments > 0) {
+    if (costRow.fbsHandling == null) s.missingCostFields.push('обработка ФБС');
+    if (costRow.fbsDelivery == null) s.missingCostFields.push('доставка ФБС');
+  }
+  if (separateFbs && (!s.unitCosts || unit.unknownShipments > 0)) s.missingCostFields.push('данные об отправлениях ФБС');
   s.externalCosts = soldQty * externalRates.reduce((sum, value) => sum + (value ?? 0), 0) + (s.fbsCosts ?? 0);
   s.missingExternalCosts = soldQty > 0 && externalRates.some(value => value == null) ||
     separateFbs && (!s.unitCosts || unit.unknownShipments > 0 ||
@@ -504,9 +512,14 @@ function periodMargin(C, article = null) {
   const adWithoutFin = facts.filter(row => !row.hasFin).reduce((sum, row) => sum + row.spend, 0);
   const complete = !uncovered.length && !missingCosts && !missingPrices && fact.marginPct != null;
   const actual = complete ? pct(fact.margin - adWithoutFin, fact.marginSales) : null;
+  const missingFields = [...new Set(facts.flatMap(row => row.missingCostFields))];
+  const available = !complete && !uncovered.length && !missingPrices && fact.marginPct != null
+    && facts.every(row => !row.hasFin || row.margin != null)
+    ? pct(fact.margin - adWithoutFin, fact.marginSales) : null;
   const issues = [
     uncovered.length && 'не подтверждена загрузка отчёта за все дни',
-    missingCosts && 'не заполнены данные о расходах',
+    missingFields.length && `не хватает данных по статьям: ${missingFields.join(', ')}`,
+    missingCosts && !missingFields.length && 'не хватает данных о расходах WB',
     missingPrices && 'в отчёте есть строки без суммы продаж до СПП',
     fact.marginPct == null && 'процент по всем продажам пока недоступен',
   ].filter(Boolean);
@@ -514,7 +527,8 @@ function periodMargin(C, article = null) {
   const common = whole ? calc(C, '0', [today]) : null;
   const commonCosts = common && !common.legacyFinance ? common.other + common.logistics : 0;
   return `<section class="panel"><b>Фактическая маржа ${scope} · 7–13 декабря 2026 · ${fp(actual)}</b>
-    <p class="mute">${complete ? `Чистая маржа ${rub(fact.margin - adWithoutFin)} от продаж до СПП ${rub(fact.marginSales)}` : issues.join(' · ')}</p></section>
+    <p class="mute">${complete ? `Чистая маржа ${rub(fact.margin - adWithoutFin)} от продаж до СПП ${rub(fact.marginSales)}` : issues.join(' · ')}</p>
+    ${available == null ? '' : `<p>Маржа по заполненным расходам <strong>${fp(available)}</strong></p>`}</section>
     ${forecastBreakdown(C, orders, [today], commonCosts,
       `Прогноз маржи ${scope} · сегодня, ${ddmm(today)}`)}`;
 }
