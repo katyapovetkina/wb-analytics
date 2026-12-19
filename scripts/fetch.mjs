@@ -382,7 +382,14 @@ async function main() {
       }
     });
 
-    if (COSTS_URL) await step('себестоимость из таблицы', async () => { C.costs = await getCosts(COSTS_URL); console.log('    артикулов с себестоимостью: ' + Object.keys(C.costs).length); });
+    if (COSTS_URL) await step('себестоимость из таблицы', async () => {
+      C.costs = await getCosts(COSTS_URL);
+      const items = Object.values(C.costs);
+      const fields = { fulfillment: 'фулфилмент', extra: 'дополнительные затраты', marketing: 'внешний маркетинг', defectRate: 'брак' };
+      const counts = Object.entries(fields).map(([key, label]) =>
+        `${label}: ${items.filter(item => item[key] != null).length} из ${items.length}`);
+      console.log(`    Артикулов с себестоимостью: ${items.length}. Заполнено по статьям: ${counts.join(', ')}.`);
+    });
 
     await step('реклама', async () => {
       const ids = await getAdIds(cab.token, addDays(today, -35));
@@ -397,9 +404,9 @@ async function main() {
       let start = addDays(today, C.finTracksUnitCosts ? -14 : -30);
       const end = addDays(today, -1);
       const coverage = C.finCoverage ||= {};
-      const factStart = '2026-12-07';
+      const factStart = '2026-12-05';
       if (factStart >= addDays(today, -30) && start > factStart &&
-          Array.from({ length: 7 }, (_, i) => addDays(factStart, i)).some(day => !coverage[day])) start = factStart;
+          Array.from({ length: 14 }, (_, i) => addDays(factStart, i)).some(day => !coverage[day])) start = factStart;
       const f = await getFinance(cab.token, start, end);
       for (const [nm, days] of Object.entries(f)) {
         Object.assign((C.fin[nm] ||= {}), days);
