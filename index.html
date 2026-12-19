@@ -171,6 +171,7 @@ function periodDays() {
 }
 const taxRate = () => (+$('#tax').value || 0) / 100;
 const vatRate = () => (+$('#vat').value || 0) / 100;
+const DEFECT_RATE = 0.03;
 
 // ---------- расчёт по артикулу ----------
 function nmList(C) { return [...new Set([...Object.keys(C.cards), ...Object.keys(C.funnel), ...Object.keys(C.orders), ...Object.keys(C.ads || {}), ...Object.keys(C.fin || {}).filter(n => n !== '0')])]; }
@@ -208,25 +209,8 @@ function calc(C, nm, days) {
   const rate = vatRate();
   s.vat = s.retail * rate / (1 + rate);
   s.tax = (s.retail - s.vat) * taxRate();
-  const separateFbs = costRow?.fbsHandling != null || costRow?.fbsDelivery != null;
-  s.fbsHandling = s.unitCosts && costRow?.fbsHandling != null ? unit.shipments * costRow.fbsHandling : null;
-  s.fbsDelivery = s.unitCosts && costRow?.fbsDelivery != null ? unit.shipments * costRow.fbsDelivery : null;
-  s.fbsPreparation = costRow?.fbsPreparation ?? null;
-  s.fbsCosts = separateFbs && s.unitCosts ? (s.fbsHandling ?? 0) + (s.fbsDelivery ?? 0) : null;
-  const externalRates = [separateFbs ? 0 : costRow?.fulfillment, costRow?.extra, costRow?.marketing,
-    s.cost == null || costRow?.defectRate == null ? null : s.cost * costRow.defectRate];
-  const externalLabels = ['фулфилмент', 'дополнительные затраты', 'внешний маркетинг', 'брак'];
-  s.missingCostFields = soldQty > 0 ? externalLabels.filter((_, i) => externalRates[i] == null) : [];
-  if (s.hasFin && s.cost == null) s.missingCostFields.push('себестоимость');
-  if (separateFbs && unit.shipments > 0) {
-    if (costRow.fbsHandling == null) s.missingCostFields.push('обработка ФБС');
-    if (costRow.fbsDelivery == null) s.missingCostFields.push('доставка ФБС');
-  }
-  if (separateFbs && (!s.unitCosts || unit.unknownShipments > 0)) s.missingCostFields.push('данные об отправлениях ФБС');
-  s.externalCosts = soldQty * externalRates.reduce((sum, value) => sum + (value ?? 0), 0) + (s.fbsCosts ?? 0);
-  s.missingExternalCosts = soldQty > 0 && externalRates.some(value => value == null) ||
-    separateFbs && (!s.unitCosts || unit.unknownShipments > 0 ||
-      unit.shipments > 0 && (costRow.fbsHandling == null || costRow.fbsDelivery == null));
+  s.missingCostFields = s.hasFin && s.cost == null ? ['себестоимость'] : [];
+  s.externalCosts = soldQty * (s.cost ?? 0) * DEFECT_RATE;
   s.margin = s.hasFin && !s.legacyFinance && s.cost != null
     ? s.forPay - s.logistics - s.other - s.cogs - s.spend - s.tax - s.vat - s.externalCosts : null;
   s.marginPct = s.margin != null && s.sales > 0 ? pct(s.margin, s.sales) : null;
@@ -329,7 +313,6 @@ function render() {
   if (list.some(r => r.legacyFinance) || (whole && calc(C, '0', periodDays().days).legacyFinance)) {
     notes += '<div class="note">Маржа появится после повторной выгрузки расходов WB за выбранный период.</div>';
   }
-  if (list.some(r => r.missingExternalCosts)) notes += '<div class="note">По части товаров отсутствуют данные о фулфилменте, браке, внешнем маркетинге или дополнительных расходах. Маржа учитывает только заполненные расходы.</div>';
   if (T.partialMarginPct != null) {
     notes += '<div class="note">Маржа в процентах по всему кабинету появится после загрузки недостающих данных WB. Доступный процент ниже рассчитан по товарам с ценой до СПП и себестоимостью, без общих расходов без артикула.</div>';
   } else if (T.margin != null && T.marginSales == null) {
@@ -360,14 +343,13 @@ function forecastMargin(C, nm, period, referenceDays, cohortDays) {
   const logistics = buyouts * history.logistics / history.qty;
   const storage = history.unitCosts.storage / referenceDays.length * period.days;
   const other = buyouts * (history.other - history.unitCosts.storage) / history.qty;
-  const external = buyouts * history.externalCosts / history.qty;
   const cost = period.cost * buyouts;
+  const external = cost * DEFECT_RATE;
   const realized = sales * history.retail / history.qty / (history.sales / history.soldQty);
   const vat = realized * vatRate() / (1 + vatRate());
   const tax = (realized - vat) * taxRate();
   const margin = payment - logistics - storage - other - external - cost - period.spend - vat - tax;
-  return { buyouts, sales, payment, logistics, storage, other, external, cost, spend: period.spend, vat, tax, margin,
-    missingExternal: history.missingExternalCosts };
+  return { buyouts, sales, payment, logistics, storage, other, external, cost, spend: period.spend, vat, tax, margin };
 }
 
 function forecastBreakdown(C, products, days, cabinetCosts = 0, label = 'Прогноз маржи от продаж') {
@@ -392,7 +374,7 @@ function forecastBreakdown(C, products, days, cabinetCosts = 0, label = 'Про�
     ['Логистика с возвратами', rub(sum('logistics'))],
     ['Хранение', rub(sum('storage'))],
     ['Прочие удержания WB', rub(sum('other'))],
-    ['Расходы вне WB, включая ФФ', rub(sum('external'))],
+    ['Резерв на брак (3% от себестоимости)', rub(sum('external'))],
     ['Реклама WB', rub(sum('spend') + adWithoutOrders)],
     ['ДРР от прогнозных продаж', fp(pct(sum('spend') + adWithoutOrders, sales))],
     ['Налог и НДС', rub(sum('tax') + sum('vat'))],
@@ -403,7 +385,6 @@ function forecastBreakdown(C, products, days, cabinetCosts = 0, label = 'Про�
   return `<details class="panel"><summary>${label} — <strong>${fp(pct(margin, sales))}</strong>${partial ? ' · неполный охват' : ''}</summary>
     <p class="mute">Прогноз использует долю выкупа по воронке WB за ${ddmm(cohortDays[0])}–${ddmm(cohortDays.at(-1))}. Расходы на выкуп оценены по финансовому отчёту WB за предыдущие 30 дней.</p>
     ${partial ? `<p class="mute">Рассчитано для ${forecasts.length} из ${ordered.length} артикулов с заказами.</p>` : ''}
-    ${forecasts.some(row => row.missingExternal) ? '<p class="mute">Часть расходов вне WB отсутствует в таблице себестоимости.</p>' : ''}
     <div class="tablewrap"><table><tbody>${rows.map(([label, value]) =>
       `<tr><th class="l" scope="row">${label}</th><td>${value}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
@@ -478,11 +459,8 @@ function marginBreakdown(C, products, report) {
     ['ДРР за 60 дней от заказов', fp(pct(historySum('spend'), historySum('ordersSum')))],
     ['Хранение на выкуп', per(finance?.storage)],
     ['К перечислению WB на выкуп', per(eligible.length ? sum('forPay') : null)],
-    ['ФФ обработка FBS на выкуп', per(eligible.some(row => row.fbsHandling != null) ? sum('fbsHandling') : null)],
-    ['ФФ доставка FBS на выкуп', per(eligible.some(row => row.fbsDelivery != null) ? sum('fbsDelivery') : null)],
-    ['ФФ подготовка FBS в себестоимости, ₽/шт', products.length === 1 ? rub(products[0].fbsPreparation) : 'По артикулам'],
-    ['ФФ обработка и доставка FBS на выкуп', per(eligible.some(row => row.fbsCosts != null) ? sum('fbsCosts') : null)],
-    ['Расходы вне WB на выкуп, включая ФФ', per(eligible.some(row => !row.missingExternalCosts || row.externalCosts) ? sum('externalCosts') : null)],
+    ['Фулфилмент', 'В себестоимости'],
+    ['Резерв на брак на выкуп (3% от себестоимости)', per(eligible.length ? sum('externalCosts') : null)],
     ['Реклама WB на выкуп', per(eligible.length ? sum('spend') : null)],
     ['Налог и НДС на выкуп', per(eligible.length ? sum('tax') + sum('vat') : null)],
     ['Прочие удержания WB на выкуп', per(finance ? sum('other') - finance.storage : null)],
@@ -509,7 +487,7 @@ function periodMargin(C, article = null) {
   const facts = articles.map(nm => calc(C, nm, factDays));
   const fact = totals(facts, C, whole, factDays);
   const uncovered = factDays.filter(day => !C.finCoverage?.[day]);
-  const missingCosts = facts.some(row => row.missingExternalCosts || row.hasFin && row.margin == null);
+  const missingCosts = facts.some(row => row.hasFin && row.margin == null);
   const missingPrices = facts.some(row => row.hasFin && row.sales == null);
   const adWithoutFin = facts.filter(row => !row.hasFin).reduce((sum, row) => sum + row.spend, 0);
   const complete = !uncovered.length && !missingCosts && !missingPrices && fact.marginPct != null;
