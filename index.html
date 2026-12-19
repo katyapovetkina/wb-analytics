@@ -498,12 +498,12 @@ function marginBreakdown(C, products, report) {
 }
 
 // ---------- Обзор ----------
+let marginPeriodLength = 7;
 function periodMargin(C, article = null) {
   const today = mskDay();
   const whole = article == null;
-  const useFortnight = whole && $('#per').value === '14';
-  const factDays = useFortnight ? range(addDays(today, -1), 14) : range('2026-12-13', 7);
-  const factLabel = useFortnight ? `${ddmm(factDays[0])}–${ddmm(factDays.at(-1))} · 14 завершённых дней` : '7–13 декабря 2026';
+  const factDays = range(addDays(today, -1), marginPeriodLength);
+  const factLabel = `${ddmm(factDays[0])}–${ddmm(factDays.at(-1))}`;
   const scope = whole ? 'кабинета' : 'артикула';
   const articles = whole ? nmList(C) : [article];
   const facts = articles.map(nm => calc(C, nm, factDays));
@@ -528,12 +528,31 @@ function periodMargin(C, article = null) {
   const orders = articles.map(nm => ({ ...calc(C, nm, [today]), nm }));
   const common = whole ? calc(C, '0', [today]) : null;
   const commonCosts = common && !common.legacyFinance ? common.other + common.logistics : 0;
-  return `<section class="panel"><b>Фактическая маржа ${scope} · ${factLabel} · ${fp(actual)}</b>
+  return `<section class="panel">
+    <div class="ptitle">
+      <b>Фактическая маржа ${scope} · ${factLabel} · ${fp(actual)}</b>
+      <select data-margin-period="${article ?? ''}" aria-label="Период фактической маржи">
+        <option value="7"${marginPeriodLength === 7 ? ' selected' : ''}>Неделя</option>
+        <option value="14"${marginPeriodLength === 14 ? ' selected' : ''}>Две недели</option>
+      </select>
+    </div>
     <p class="mute">${complete ? `Чистая маржа ${rub(fact.margin - adWithoutFin)} от продаж до СПП ${rub(fact.marginSales)}` : issues.join(' · ')}</p>
     ${available == null ? '' : `<p>Маржа по заполненным расходам <strong>${fp(available)}</strong></p>`}</section>
     ${forecastBreakdown(C, orders, [today], commonCosts,
       `Прогноз маржи ${scope} · сегодня, ${ddmm(today)}`)}`;
 }
+
+document.addEventListener('change', event => {
+  const selector = event.target;
+  if (!selector.matches('select[data-margin-period]')) return;
+  marginPeriodLength = Number(selector.value);
+  const article = selector.dataset.marginPeriod || null;
+  const cabinet = DB.cabinets[$('#cab').value];
+  $('#cabinet-margin').innerHTML = periodMargin(cabinet);
+  if (article) $('#article-margin').innerHTML = periodMargin(cabinet, article);
+  const updated = article ? $('#article-margin') : $('#cabinet-margin');
+  updated.querySelector('select[data-margin-period]').focus();
+});
 
 function renderOverview(C, list, T, whole) {
   $('#cabinet-margin').innerHTML = periodMargin(C);
@@ -716,7 +735,7 @@ function detail(nm) {
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
     ${s.hasFin && !s.legacyFinance ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама WB ${rub(s.spend)} − НДС ${rub(s.vat)} − налог ${rub(s.tax)} − расходы вне WB ${rub(s.externalCosts)}.</div>` : ''}
-    ${periodMargin(C, nm)}
+    <div id="article-margin">${periodMargin(C, nm)}</div>
     ${rnpPlanningPanel(C, [{ ...s, nm }], days, 'артикул')}
     ${marginBreakdown(C, [{ ...s, nm }], s)}
     ${articleFunnel(C, nm, days)}
