@@ -196,8 +196,8 @@ function calc(C, nm, days) {
   }
   const costRow = (C.costs || {})[nm];
   s.cost = costRow ? costRow.cost : null;
-  s.orders = s.oCount || s.fOrder;
-  s.ordersSum = s.oSum || s.fOrderSum;
+  s.orders = s.fOrder;
+  s.ordersSum = s.fOrderSum;
   s.hasFin = s.finDays > 0;
   s.sales = s.hasFin && salesDays === s.finDays ? sales : null;
   s.soldQty = soldQty;
@@ -251,7 +251,7 @@ function rows(C) {
       photo: (C.cards[nm] || {}).photo || (ph[ph.length - 1] || {}).thumb,
       prevOrdersSum: p.ordersSum, prevSpend: p.spend, prevOpen: p.open,
       crDelta: a.crAll != null && b.crAll != null ? a.crAll - b.crAll : null,
-      today: (C.orders[nm] || {})[t]?.count || 0, yesterday: (C.orders[nm] || {})[addDays(t, -1)]?.count || 0,
+      today: C.funnel[nm]?.[t]?.order || 0, yesterday: C.funnel[nm]?.[addDays(t, -1)]?.order || 0,
       stock: st ? st.qty : null, toClient: st ? st.to : 0, daysLeft: st && avg14 > 0 ? st.qty / avg14 : null,
       photoChanged: lastCh && lastCh.date >= days[0] ? lastCh.date : null,
     });
@@ -499,9 +499,11 @@ function marginBreakdown(C, products, report) {
 
 // ---------- Обзор ----------
 function periodMargin(C, article = null) {
-  const factDays = range('2026-12-13', 7);
   const today = mskDay();
   const whole = article == null;
+  const useFortnight = whole && $('#per').value === '14';
+  const factDays = useFortnight ? range(addDays(today, -1), 14) : range('2026-12-13', 7);
+  const factLabel = useFortnight ? `${ddmm(factDays[0])}–${ddmm(factDays.at(-1))} · 14 завершённых дней` : '7–13 декабря 2026';
   const scope = whole ? 'кабинета' : 'артикула';
   const articles = whole ? nmList(C) : [article];
   const facts = articles.map(nm => calc(C, nm, factDays));
@@ -526,7 +528,7 @@ function periodMargin(C, article = null) {
   const orders = articles.map(nm => ({ ...calc(C, nm, [today]), nm }));
   const common = whole ? calc(C, '0', [today]) : null;
   const commonCosts = common && !common.legacyFinance ? common.other + common.logistics : 0;
-  return `<section class="panel"><b>Фактическая маржа ${scope} · 7–13 декабря 2026 · ${fp(actual)}</b>
+  return `<section class="panel"><b>Фактическая маржа ${scope} · ${factLabel} · ${fp(actual)}</b>
     <p class="mute">${complete ? `Чистая маржа ${rub(fact.margin - adWithoutFin)} от продаж до СПП ${rub(fact.marginSales)}` : issues.join(' · ')}</p>
     ${available == null ? '' : `<p>Маржа по заполненным расходам <strong>${fp(available)}</strong></p>`}</section>
     ${forecastBreakdown(C, orders, [today], commonCosts,
@@ -556,7 +558,7 @@ function renderOverview(C, list, T, whole) {
     `<div class="fstep"><div class="fbar" style="width:${Math.max(25, v / mx * 100)}%"><b>${fmt(v)}</b></div><div class="mute">${n}</div></div>`).join('');
   const days = range(mskDay(), Math.max(periodDays().days.length, 7));
   const daySum = (fn) => days.map(d => list.reduce((s, r) => s + (fn(r.nm, d) || 0), 0));
-  const oSum = daySum((nm, d) => (C.orders[nm] || {})[d]?.sum || (C.funnel[nm] || {})[d]?.orderSum);
+  const oSum = daySum((nm, d) => C.funnel[nm]?.[d]?.orderSum);
   const sp = daySum((nm, d) => ((C.ads || {})[nm] || {})[d]?.sum);
   const mg = days.map(d => totals(list.map(r => calc(C, r.nm, [d])), C, whole, [d]).marginPct);
   drawChart('chMoney', days.map(ddmm), [{ label: 'Заказы, ₽', data: oSum, yAxisID: 'y' }, { label: 'Реклама, ₽', data: sp, yAxisID: 'y' }, { label: 'Маржа от продаж, %', data: mg, yAxisID: 'y2' }]);

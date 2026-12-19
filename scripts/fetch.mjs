@@ -394,7 +394,7 @@ async function main() {
     });
 
     await step('финансы (выручка, комиссия, логистика)', async () => {
-      let start = addDays(today, C.finTracksUnitCosts ? -7 : -30);
+      let start = addDays(today, C.finTracksUnitCosts ? -14 : -30);
       const end = addDays(today, -1);
       const coverage = C.finCoverage ||= {};
       const factStart = '2026-12-07';
