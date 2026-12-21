@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex">
 <title>WB аналитика</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
 :root{--bg:#f5f4f1;--card:#fff;--ink:#1d1d1f;--mute:#6e6e73;--line:#e7e5e0;--acc:#7b2cbf;--acc2:#c77dff;--soft:#f3ecfb;--good:#1a7f4b;--bad:#c62828;--warn:#b26a00}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
@@ -122,6 +123,15 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
 
   <section id="t-goods" class="hide">
     <div class="panel"><div class="ptitle"><b>Товары</b><span class="mute">нажмите на строку — откроется карточка товара; на заголовок — сортировка</span></div>
+    <details class="panel">
+      <summary>Загрузить Excel «Воронка продаж» ВБ</summary>
+      <p class="mute">Укажите период из отчёта. Выгружайте один период без сравнения и фильтра по источнику трафика.</p>
+      <label>С <input id="wb-funnel-start" type="date"></label>
+      <label>По <input id="wb-funnel-end" type="date"></label>
+      <label>Файл <input id="wb-funnel-file" type="file" accept=".xlsx"></label>
+      <button id="wb-funnel-import" type="button">Загрузить</button>
+      <p id="wb-funnel-status" role="status" class="mute"></p>
+    </details>
     <div class="tablewrap"><table id="tbl"></table></div></div>
   </section>
 
@@ -698,6 +708,61 @@ function drawChart(id, labels, sets) {
 
 // ---------- карточка товара ----------
 function bindRows(scope) { document.querySelectorAll(scope + ' tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm)); }
+const wbFunnelImports = new WeakMap();
+function readWbFunnelExcel(workbook) {
+  const normalize = value => String(value ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  const fields = [/^(?:артикул\s*(?:wb|вб|wildberries)|nm\s*id)$/, /^показы(?: карточки(?: товара)?| товара)?(?:[, ]+шт\.?)?$/, /^ctr(?:\s*[,（(]?\s*%\s*[)）]?)?$/];
+  for (const name of workbook.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, raw: false, defval: '' });
+    for (const [index, row] of rows.slice(0, 30).entries()) {
+      const headers = row.map(normalize);
+      const columns = fields.map(pattern => headers.flatMap((label, i) => pattern.test(label) ? [i] : []));
+      if (columns.some(matches => !matches.length)) continue;
+      if (columns.some(matches => matches.length !== 1)) throw new Error('Скачайте отчёт за один период без сравнения.');
+      const [idColumn, viewsColumn, ctrColumn] = columns.map(matches => matches[0]);
+      const products = new Map();
+      for (const item of rows.slice(index + 1)) {
+        const id = String(item[idColumn] ?? '').replace(/\s/g, '');
+        const viewText = String(item[viewsColumn] ?? '').replace(/\s/g, '');
+        const ctrText = String(item[ctrColumn] ?? '').replace(/[\s%]/g, '').replace(',', '.');
+        if (!/^\d+$/.test(id) || !/^\d+$/.test(viewText)) continue;
+        const ctr = ctrText && Number.isFinite(Number(ctrText)) ? Number(ctrText) : null;
+        if (products.has(id)) throw new Error('В файле несколько строк на артикул. Скачайте сводку по товарам за период.');
+        products.set(id, { views: Number(viewText), ctr: ctr != null && ctr >= 0 && ctr <= 100 ? ctr : null });
+      }
+      if (products.size) return products;
+    }
+  }
+  throw new Error('Не найдены данные в столбцах «Артикул WB», «Показы» и «CTR». Проверьте выгрузку из расширенной воронки WB.');
+}
+
+$('#wb-funnel-import').onclick = async () => {
+  const status = $('#wb-funnel-status');
+  const start = $('#wb-funnel-start').value, end = $('#wb-funnel-end').value;
+  const file = $('#wb-funnel-file').files[0];
+  if (!file || !start || !end || start > end) {
+    status.textContent = 'Выберите Excel и укажите даты отчёта.';
+    return;
+  }
+  const cabinet = DB.cabinets[$('#cab').value];
+  const button = $('#wb-funnel-import');
+  button.disabled = true;
+  try {
+    if (typeof XLSX === 'undefined') throw new Error('Модуль Excel не загрузился. Обновите страницу.');
+    const products = readWbFunnelExcel(XLSX.read(await file.arrayBuffer()));
+    const matches = [...products.keys()].filter(id => nmList(cabinet).includes(id)).length;
+    if (!matches) throw new Error('В этом кабинете нет артикулов из файла.');
+    const reports = wbFunnelImports.get(cabinet) || new Map();
+    reports.set(`${start}/${end}`, products);
+    wbFunnelImports.set(cabinet, reports);
+    status.textContent = `Загружено артикулов кабинета: ${matches}. Выберите в РНП тот же период ${ddmm(start)}–${ddmm(end)}. Данные доступны до перезагрузки вкладки.`;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
 function articleFunnel(C, nm, days) {
   const history = C.funnel[nm] || {};
   const ads = C.ads?.[nm] || {};
@@ -706,6 +771,7 @@ function articleFunnel(C, nm, days) {
   const clicks = adDays.reduce((sum, day) => sum + ads[day].clicks, 0);
   const covered = days.filter(day => history[day]);
   const period = ddmm(days[0]) + '–' + ddmm(days.at(-1));
+  const overall = wbFunnelImports.get(C)?.get(`${days[0]}/${days.at(-1)}`)?.get(String(nm));
   const { open, cart, fOrder, buyout } = calc(C, nm, covered);
   const steps = [
     ['Переходы в карточку', open, null],
@@ -716,6 +782,8 @@ function articleFunnel(C, nm, days) {
   return `<section class="panel article-funnel">
     <div class="ptitle"><b>Воронка продаж WB</b><span class="mute">${period} · Дней с данными: ${covered.length} из ${days.length}</span></div>
     <ol class="article-stages">
+      <li><span class="mute">Показы карточки · весь трафик</span><strong>${fmt(overall?.views)}</strong>
+        <small>CTR ${fp(overall?.ctr)} · ${overall ? 'Excel ВБ' : 'нет выгрузки за период'}</small></li>
       <li><span class="mute">Показы рекламы WB</span><strong>${adDays.length ? fmt(views) : '—'}</strong>
         <small>CTR рекламы ${fp(views > 0 ? pct(clicks, views) : null)} · ${adDays.length ? fmt(clicks) + ' кликов' : 'нет данных'}</small></li>
       ${steps.map(([label, count, previous]) =>
