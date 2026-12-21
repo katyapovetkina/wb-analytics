@@ -188,7 +188,9 @@ async function login(password, remember) {
   }
   try { (remember ? localStorage : sessionStorage).setItem('wbpw', password); } catch {}
   $('#login').classList.add('hide'); $('#app').classList.remove('hide');
+  await restoreReports(password);
   init();
+  window.dispatchEvent(new Event('wb-rnp-ready'));
 }
 $('#go').onclick = () => login($('#pw').value, $('#remember').checked);
 $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
@@ -709,6 +711,67 @@ function drawChart(id, labels, sets) {
 // ---------- карточка товара ----------
 function bindRows(scope) { document.querySelectorAll(scope + ' tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm)); }
 const wbFunnelImports = new WeakMap();
+let reportKey;
+const reportPrefix = 'wb-funnel-v1:';
+const encodeBytes = bytes => btoa(Array.from(bytes, n => String.fromCharCode(n)).join(''));
+
+async function restoreReports(password) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']);
+  let salt = store.get(reportPrefix + 'salt');
+  if (!salt) {
+    salt = encodeBytes(crypto.getRandomValues(new Uint8Array(16)));
+    store.set(reportPrefix + 'salt', salt);
+  }
+  reportKey = await crypto.subtle.deriveKey({name:'PBKDF2', salt:b64(salt), iterations:200000, hash:'SHA-256'},
+    key, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+  for (const [name, cabinet] of Object.entries(DB.cabinets)) {
+    const reports = new Map();
+    wbFunnelImports.set(cabinet, reports);
+    try {
+      const saved = JSON.parse(store.get(reportPrefix + name));
+      if (!saved) continue;
+      const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv:b64(saved.iv), additionalData:encoder.encode(name)}, reportKey, b64(saved.data));
+      for (const [period, rows] of JSON.parse(new TextDecoder().decode(bytes))) reports.set(period, new Map(rows));
+    } catch { $('#wb-funnel-status').textContent = 'Не удалось прочитать сохранённую воронку.'; }
+  }
+}
+
+async function saveReport(name, period, products) {
+  const reports = wbFunnelImports.get(DB.cabinets[name]);
+  reports.set(period, products);
+  const periods = [...reports].sort(([a],[b]) => b.localeCompare(a)).slice(0, 90);
+  const encoder = new TextEncoder();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const bytes = encoder.encode(JSON.stringify(periods.map(([date, rows]) => [date, [...rows]])));
+  const encrypted = await crypto.subtle.encrypt({name:'AES-GCM', iv, additionalData:encoder.encode(name)}, reportKey, bytes);
+  localStorage.setItem(reportPrefix + name, JSON.stringify({iv:encodeBytes(iv), data:encodeBytes(new Uint8Array(encrypted))}));
+}
+
+window.addEventListener('wb-rnp-report', async event => {
+  if (!reportKey || !event.detail) return;
+  const {start, end, rows, time} = event.detail;
+  if (!Array.isArray(rows) || end !== mskDay() || start !== addDays(end,-6) || !Number.isFinite(time)) return;
+  const period = start + '/' + end;
+  const name = $('#cab').value;
+  const cabinet = DB.cabinets[name];
+  if (!cabinet) return;
+  const ids = new Set(nmList(cabinet));
+  const products = new Map();
+  for (const [id,views,ctr] of rows) {
+    if (ids.has(id) && Number.isSafeInteger(views) && views >= 0 && Number.isFinite(ctr) && ctr >= 0 && ctr <= 100)
+      products.set(id, {views, ctr, time});
+  }
+  if (!products.size || products.size < ids.size / 2) return;
+  const previous = wbFunnelImports.get(cabinet).get(period);
+  if (previous && [...previous.values()].some(row => row.time >= time)) return;
+  try {
+    await saveReport(name,period,products);
+    $('#wb-funnel-status').textContent = 'ВБ · ' + ddmm(start) + '–' + ddmm(end) + ' · сохранено артикулов: ' + products.size;
+    const section = document.querySelector('#mbody .article-funnel');
+    if (section && $('#cab').value === name) section.outerHTML = articleFunnel(cabinet,section.dataset.article,periodDays().days);
+  } catch { $('#wb-funnel-status').textContent = 'Не удалось сохранить отчёт в браузере.'; }
+});
 function readWbFunnelExcel(workbook) {
   const normalize = value => String(value ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
   const fields = [/^(?:артикул\s*(?:wb|вб|wildberries)|nm\s*id)$/, /^показы(?: карточки(?: товара)?| товара)?(?:[, ]+шт\.?)?$/, /^ctr(?:\s*[,（(]?\s*%\s*[)）]?)?$/];
@@ -752,10 +815,9 @@ $('#wb-funnel-import').onclick = async () => {
     const products = readWbFunnelExcel(XLSX.read(await file.arrayBuffer()));
     const matches = [...products.keys()].filter(id => nmList(cabinet).includes(id)).length;
     if (!matches) throw new Error('В этом кабинете нет артикулов из файла.');
-    const reports = wbFunnelImports.get(cabinet) || new Map();
-    reports.set(`${start}/${end}`, products);
-    wbFunnelImports.set(cabinet, reports);
-    status.textContent = `Загружено артикулов кабинета: ${matches}. Выберите в РНП тот же период ${ddmm(start)}–${ddmm(end)}. Данные доступны до перезагрузки вкладки.`;
+    const name = Object.keys(DB.cabinets).find(key => DB.cabinets[key] === cabinet);
+    await saveReport(name, start + '/' + end, products);
+    status.textContent = `Сохранено в браузере: ${matches} артикулов за ${ddmm(start)}–${ddmm(end)}.`;
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -779,17 +841,17 @@ function articleFunnel(C, nm, days) {
     ['Заказы WB', fOrder, cart],
     ['Выкупы WB', buyout, fOrder],
   ];
-  return `<section class="panel article-funnel">
+  return `<section class="panel article-funnel" data-article="${esc(String(nm))}">
     <div class="ptitle"><b>Воронка продаж WB</b><span class="mute">${period} · Дней с данными: ${covered.length} из ${days.length}</span></div>
     <ol class="article-stages">
       <li><span class="mute">Показы карточки · весь трафик</span><strong>${fmt(overall?.views)}</strong>
-        <small>CTR ${fp(overall?.ctr)} · ${overall ? 'Excel ВБ' : 'нет выгрузки за период'}</small></li>
+        <small>CTR ${fp(overall?.ctr)} · ${overall?.time ? 'ВБ · авто ' + new Date(overall.time).toLocaleString('ru-RU') : overall ? 'Excel ВБ' : 'нет выгрузки за период'}</small></li>
       <li><span class="mute">Показы рекламы WB</span><strong>${adDays.length ? fmt(views) : '—'}</strong>
         <small>CTR рекламы ${fp(views > 0 ? pct(clicks, views) : null)} · ${adDays.length ? fmt(clicks) + ' кликов' : 'нет данных'}</small></li>
       ${steps.map(([label, count, previous]) =>
       `<li><span class="mute">${label}</span><strong>${covered.length ? fmt(count) : '—'}</strong>${previous === null || !covered.length ? '' : `<small>${fp(pct(count, previous))} от предыдущего этапа</small>`}</li>`
     ).join('')}</ol>
-    <p class="mute">Показы и CTR относятся к рекламе WB. Переходы, корзины, заказы и выкупы включают весь трафик по данным воронки WB.</p>
+    <p class="mute">Общие показы и CTR включают органический и рекламный трафик. Реклама WB показана отдельно.</p>
     ${covered.length || adDays.length ? `
     <p class="mute">Переход → заказ: ${fp(pct(fOrder, open))}</p>
     <details><summary>Воронка по дням</summary>

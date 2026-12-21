@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "artModa · Воронка ВБ → РНП",
+  "version": "1.0.0",
+  "permissions": ["alarms", "storage"],
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_title": "Обновить воронку ВБ"},
+  "content_scripts": [
+    {"matches": ["https://seller.wildberries.ru/content-analytics/interactive-report*"], "js": ["report.js"]},
+    {"matches": ["https://katyapovetkina.github.io/wb-analytics/*"], "js": ["dashboard.js"]}
+  ]
+}
