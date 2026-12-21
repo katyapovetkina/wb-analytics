@@ -214,6 +214,11 @@ function calc(C, nm, days) {
   s.margin = s.hasFin && !s.legacyFinance && s.cost != null
     ? s.forPay - s.logistics - s.other - s.cogs - s.spend - s.tax - s.vat - s.externalCosts : null;
   s.marginPct = s.margin != null && s.sales > 0 ? pct(s.margin, s.sales) : null;
+  s.estimateSales = s.sales > 0 ? s.sales : s.revenue > 0 ? s.revenue : 0;
+  const payout = s.hasFin ? s.forPay : s.buyoutSum;
+  s.estimateMargin = s.margin ?? (payout - s.logistics - s.other - (s.cogs ?? 0)
+    - s.spend - s.tax - s.vat - s.externalCosts);
+  s.estimateMarginPct = s.estimateSales > 0 ? pct(s.estimateMargin, s.estimateSales) : null;
   s.drr = s.ordersSum ? s.spend / s.ordersSum * 100 : (s.spend ? null : null);
   s.ctr = pct(s.clicks, s.views); s.cpc = s.clicks ? s.spend / s.clicks : null; s.cpo = s.adOrders ? s.spend / s.adOrders : null;
   s.cr1 = pct(s.cart, s.open); s.cr2 = pct(s.fOrder, s.cart); s.crAll = pct(s.fOrder, s.open);
@@ -263,6 +268,10 @@ function totals(list, C, whole, days = periodDays().days) {
   }
   T.noCost = list.filter(r => r.cost == null && (r.orders || r.retail)).length;
   T.marginPct = T.margin != null && T.marginSales > 0 ? pct(T.margin, T.marginSales) : null;
+  const estimateSales = list.reduce((sum, row) => sum + row.estimateSales, 0);
+  T.estimateMargin = list.reduce((sum, row) => sum + row.estimateMargin, 0)
+    - (unallocated ? unallocated.other + unallocated.logistics : 0);
+  T.estimateMarginPct = estimateSales > 0 ? pct(T.estimateMargin, estimateSales) : null;
   const comparable = withM.filter(r => Number.isFinite(r.sales));
   const comparableSales = comparable.reduce((sum, r) => sum + r.sales, 0);
   T.partialMarginPct = T.marginPct == null && comparableSales > 0
@@ -490,14 +499,13 @@ function periodMargin(C, article = null) {
   const missingCosts = facts.some(row => row.hasFin && row.margin == null);
   const missingPrices = facts.some(row => row.hasFin && row.sales == null);
   const adWithoutFin = facts.filter(row => !row.hasFin).reduce((sum, row) => sum + row.spend, 0);
-  const complete = !uncovered.length && !missingCosts && !missingPrices && fact.marginPct != null;
+  const missingFinance = facts.some(row => !row.hasFin && row.buyoutSum > 0);
+  const complete = !uncovered.length && !missingCosts && !missingPrices && !missingFinance && fact.marginPct != null;
   const actual = complete ? pct(fact.margin - adWithoutFin, fact.marginSales) : null;
   const missingFields = [...new Set(facts.flatMap(row => row.missingCostFields))];
-  const available = !complete && !uncovered.length && !missingPrices && fact.marginPct != null
-    && facts.every(row => !row.hasFin || row.margin != null)
-    ? pct(fact.margin - adWithoutFin, fact.marginSales) : null;
+  const available = complete ? null : fact.estimateMarginPct;
   const issues = [
-    uncovered.length && 'не подтверждена загрузка отчёта за все дни',
+    (uncovered.length || missingFinance) && 'финансовый отчёт WB загружен не полностью',
     missingFields.length && `не хватает данных по статьям: ${missingFields.join(', ')}`,
     missingCosts && !missingFields.length && 'не хватает данных о расходах WB',
     missingPrices && 'в отчёте есть строки без суммы продаж до СПП',
@@ -508,14 +516,14 @@ function periodMargin(C, article = null) {
   const commonCosts = common && !common.legacyFinance ? common.other + common.logistics : 0;
   return `<section class="panel">
     <div class="ptitle">
-      <b>Фактическая маржа ${scope} · ${factLabel} · ${fp(actual)}</b>
+      <b>${available == null ? 'Фактическая маржа' : 'Оценка маржи'} ${scope} · ${factLabel} · ${fp(actual ?? available)}</b>
       <select data-margin-period="${article ?? ''}" aria-label="Период фактической маржи">
         <option value="7"${marginPeriodLength === 7 ? ' selected' : ''}>Неделя</option>
         <option value="14"${marginPeriodLength === 14 ? ' selected' : ''}>Две недели</option>
       </select>
     </div>
     <p class="mute">${complete ? `Чистая маржа ${rub(fact.margin - adWithoutFin)} от продаж до СПП ${rub(fact.marginSales)}` : issues.join(' · ')}</p>
-    ${available == null ? '' : `<p>Маржа по заполненным расходам <strong>${fp(available)}</strong></p>`}</section>
+    ${available == null ? '' : `<p class="mute">${rub(fact.estimateMargin)} по доступным расходам. Если нет суммы до СПП, для процента используется выручка по выкупам.</p>`}</section>
     ${forecastBreakdown(C, orders, [today], commonCosts,
       `Прогноз маржи ${scope} · сегодня, ${ddmm(today)}`)}`;
 }
@@ -537,7 +545,7 @@ function renderOverview(C, list, T, whole) {
   $('#kpis').innerHTML = [
     kpi('Заказы', rub(T.ordersSum), `<small class="mute">${fmt(T.orders)} шт · сегодня ${fmt(T.today)}, вчера ${fmt(T.yesterday)}</small><br>${delta(T.ordersSum, T.prevOrdersSum)}`),
     kpi('Выручка (выкупы)', rub(T.revenue), `<small class="mute">% выкупа ${fp(T.buyPct)}</small>`),
-    kpi('Маржа от продаж', fp(T.marginPct), `<small class="${cls(T.margin)}">${rub(T.margin)}</small>${T.marginSales == null ? '' : ` <small class="mute">· продажи до СПП ${rub(T.marginSales)}</small>`}`),
+    kpi(T.marginPct == null && T.estimateMarginPct != null ? 'Оценка маржи' : 'Маржа от продаж', fp(T.marginPct ?? T.estimateMarginPct), `<small class="${cls(T.marginPct == null ? T.estimateMargin : T.margin)}">${rub(T.marginPct == null && T.estimateMarginPct != null ? T.estimateMargin : T.margin)}</small>${T.marginSales == null ? '' : ` <small class="mute">· продажи до СПП ${rub(T.marginSales)}</small>`}`),
     T.partialMarginPct == null ? '' : kpi('Маржа по товарам с данными', fp(T.partialMarginPct),
       `<small class="mute">${T.partialMarginCount} из ${T.marginCount} товаров с рассчитанной маржой в ₽</small>`),
     kpi('Реклама', rub(T.spend), `<small class="mute">ДРР ${fp(T.drr)} от заказов</small><br>${delta(T.spend, T.prevSpend)}`),
@@ -587,10 +595,16 @@ function goodCell(r) {
 function renderGoods(C, list, T) {
   const L = sortList(list, sortKey, sortDir);
   const color = { crDelta: 1, margin: 1, marginPct: 1 };
+  const value = (r, key, format) => {
+    if (r[key] != null || r.estimateMarginPct == null) return format(r[key]);
+    if (key === 'marginPct') return `≈ ${fp(r.estimateMarginPct)}`;
+    if (key === 'margin') return `≈ ${rub(r.estimateMargin)}`;
+    return format(r[key]);
+  };
   $('#tbl').innerHTML = `<thead><tr class="grp"><th class="l"></th>${GCOLS.map(([g, cs]) => `<th colspan="${cs.length}">${g}</th>`).join('')}</tr>
     <tr><th class="l" data-k="nm">Товар</th>${GCOLS.map(([, cs]) => cs.map(([k, n], i) => `<th class="${i ? '' : 'gs'}" data-k="${k}">${n}${sortKey === k ? (sortDir < 0 ? ' ↓' : ' ↑') : ''}</th>`).join('')).join('')}</tr></thead>
-    <tbody>${L.map(r => `<tr class="row" data-nm="${r.nm}">${goodCell(r)}${GCOLS.map(([, cs]) => cs.map(([k, , f], i) => `<td class="${i ? '' : 'gs'} ${color[k] ? cls(r[k]) : ''}">${f(r[k])}</td>`).join('')).join('')}</tr>`).join('')}</tbody>
-    <tfoot><tr><td class="l">Итого: ${L.length} товаров</td>${GCOLS.map(([, cs]) => cs.map(([k, , f], i) => `<td class="${i ? '' : 'gs'}">${['cost', 'daysLeft', 'crDelta'].includes(k) ? '' : k === 'cr1' ? fp(T.cr1) : k === 'crAll' ? fp(T.crAll) : f(T[k])}</td>`).join('')).join('')}</tr></tfoot>`;
+    <tbody>${L.map(r => `<tr class="row" data-nm="${r.nm}">${goodCell(r)}${GCOLS.map(([, cs]) => cs.map(([k, , f], i) => `<td class="${i ? '' : 'gs'} ${color[k] ? cls(r[k]) : ''}">${value(r, k, f)}</td>`).join('')).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><td class="l">Итого: ${L.length} товаров</td>${GCOLS.map(([, cs]) => cs.map(([k, , f], i) => `<td class="${i ? '' : 'gs'}">${['cost', 'daysLeft', 'crDelta'].includes(k) ? '' : value(T, k, f)}</td>`).join('')).join('')}</tr></tfoot>`;
   document.querySelectorAll('#tbl thead tr:not(.grp) th').forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : -1; sortKey = k; render(); });
   bindRows('#tbl');
 }
