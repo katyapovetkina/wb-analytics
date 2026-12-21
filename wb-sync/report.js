@@ -36,11 +36,25 @@ async function collectReport() {
       const rate = readNumber(row.cells[ctr]);
       if (count !== null && rate !== null) products.set(id,[id,count,rate]);
     }
-    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 1) break;
+    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 1) {
+      const more = [...table.querySelectorAll('button')].find(button=>button.innerText.trim()==='Показать ещё товары');
+      if (!more) break;
+      const height = container.scrollHeight;
+      more.click();
+      for (let retry=0; retry<15 && container.scrollHeight <= height; retry++) await pause(1000);
+      if (container.scrollHeight <= height) return;
+      continue;
+    }
     container.scrollTop += Math.max(100,Math.floor(container.clientHeight * 0.65));
   }
   const rows = [...products.values()];
-  if (rows.reduce((sum,row)=>sum+row[1],0) !== expected) return;
+  const sum = rows.reduce((sum,row)=>sum+row[1],0);
+  if (sum !== expected) {
+    const warning = document.createElement('p');
+    warning.textContent = 'РНП · прочитано товаров: ' + rows.length + ', показов: ' + sum + ' из ' + expected;
+    container.before(warning);
+    return;
+  }
   return {rows,start,end,time:Date.now()};
 }
 async function run() {
