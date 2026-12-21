@@ -700,6 +700,10 @@ function drawChart(id, labels, sets) {
 function bindRows(scope) { document.querySelectorAll(scope + ' tr.row').forEach(tr => tr.onclick = () => detail(tr.dataset.nm)); }
 function articleFunnel(C, nm, days) {
   const history = C.funnel[nm] || {};
+  const ads = C.ads?.[nm] || {};
+  const adDays = days.filter(day => Number.isFinite(ads[day]?.views) && Number.isFinite(ads[day]?.clicks));
+  const views = adDays.reduce((sum, day) => sum + ads[day].views, 0);
+  const clicks = adDays.reduce((sum, day) => sum + ads[day].clicks, 0);
   const covered = days.filter(day => history[day]);
   const period = ddmm(days[0]) + '–' + ddmm(days.at(-1));
   const { open, cart, fOrder, buyout } = calc(C, nm, covered);
@@ -711,16 +715,22 @@ function articleFunnel(C, nm, days) {
   ];
   return `<section class="panel article-funnel">
     <div class="ptitle"><b>Воронка продаж WB</b><span class="mute">${period} · Дней с данными: ${covered.length} из ${days.length}</span></div>
-    ${covered.length ? `<ol class="article-stages">${steps.map(([label, count, previous]) =>
-      `<li><span class="mute">${label}</span><strong>${fmt(count)}</strong>${previous === null ? '' : `<small>${fp(pct(count, previous))} от предыдущего этапа</small>`}</li>`
+    <ol class="article-stages">
+      <li><span class="mute">Показы рекламы WB</span><strong>${adDays.length ? fmt(views) : '—'}</strong>
+        <small>CTR рекламы ${fp(views > 0 ? pct(clicks, views) : null)} · ${adDays.length ? fmt(clicks) + ' кликов' : 'нет данных'}</small></li>
+      ${steps.map(([label, count, previous]) =>
+      `<li><span class="mute">${label}</span><strong>${covered.length ? fmt(count) : '—'}</strong>${previous === null || !covered.length ? '' : `<small>${fp(pct(count, previous))} от предыдущего этапа</small>`}</li>`
     ).join('')}</ol>
+    <p class="mute">Показы и CTR относятся к рекламе WB. Переходы, корзины, заказы и выкупы включают весь трафик по данным воронки WB.</p>
+    ${covered.length || adDays.length ? `
     <p class="mute">Переход → заказ: ${fp(pct(fOrder, open))}</p>
     <details><summary>Воронка по дням</summary>
       <div class="tablewrap"><table>
-        <thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>Заказы WB</th><th>Выкупы WB</th></tr></thead>
+        <thead><tr><th class="l">Дата</th><th>Показы рекламы</th><th>CTR рекламы</th><th>Переходы</th><th>Корзина</th><th>Заказы WB</th><th>Выкупы WB</th></tr></thead>
         <tbody>${[...days].reverse().map(day => {
           const row = history[day];
-          return `<tr><td class="l">${ddmm(day)}</td>${row ? `
+          const ad = ads[day];
+          return `<tr><td class="l">${ddmm(day)}</td><td>${fmt(ad?.views)}</td><td>${fp(ad?.views > 0 && Number.isFinite(ad.clicks) ? pct(ad.clicks, ad.views) : null)}</td>${row ? `
             <td>${fmt(row.open)}</td>
             <td>${fmt(row.cart)} · ${fp(pct(row.cart, row.open))}</td>
             <td>${fmt(row.order)} · ${fp(pct(row.order, row.cart))}</td>
