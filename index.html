@@ -47,6 +47,29 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
 .photos figure.cur img{border-color:var(--acc)}
 .note{background:#fff8e6;border:1px solid #f3dca5;border-radius:10px;padding:10px 12px;margin-bottom:14px}
 .hide{display:none}
+#tbl{font-size:12px;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+#tbl th,#tbl td{padding:4px 8px}
+#tbl thead tr.grp th{height:26px;background:#ece7f6}
+#tbl thead tr.grp + tr th{top:26px;height:30px;background:#f7f4fb}
+#tbl .thumb{width:28px;height:36px;border-radius:5px}
+#tbl tbody tr{--row-bg:var(--card);background:var(--row-bg)}
+#tbl tbody tr:nth-child(even){--row-bg:#faf9fd}
+#tbl tbody tr:hover{--row-bg:#f1e9fb}
+#tbl tbody td:first-child,#tbl thead tr:last-child th:first-child,#tbl tfoot td:first-child{position:sticky;left:0;box-shadow:1px 0 var(--line)}
+#tbl tbody td:first-child{z-index:1;background:var(--row-bg)}
+#tbl thead tr:last-child th:first-child,#tbl tfoot td:first-child{z-index:3}
+#tbl .badge{font-size:10px}
+.article-primary{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px;align-items:start;margin:14px 0}
+.article-primary .panel{margin-bottom:8px}
+.article-funnel{border-top:3px solid var(--acc)}
+.article-stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:0}
+.article-stages li{display:grid;gap:4px;align-content:start;background:#f8f5fc;border:1px solid #ebe4f3;border-radius:9px;padding:10px;min-height:88px}
+.article-stages strong{font-size:21px;line-height:1.15;font-variant-numeric:tabular-nums}
+.article-stages small{color:var(--mute)}
+#article-margin>section{background:#f8f5fc;border-color:#e5d9f0;border-top:3px solid var(--acc)}
+#article-margin .ptitle{justify-content:space-between}
+#article-margin .ptitle b{font-size:17px}
+@media(max-width:760px){.article-primary{grid-template-columns:1fr}.mbox{margin:10px;padding:12px}#tbl th,#tbl td{padding-inline:6px}}
 </style>
 </head>
 <body>
@@ -686,12 +709,11 @@ function articleFunnel(C, nm, days) {
     ['Заказы WB', fOrder, cart],
     ['Выкупы WB', buyout, fOrder],
   ];
-  return `<section class="panel" style="margin-top:12px">
-    <h3>Воронка продаж WB</h3>
-    <p class="mute">${period} · Дней с данными: ${covered.length} из ${days.length}</p>
-    ${covered.length ? `<div class="kpis">${steps.map(([label, count, previous]) =>
-      kpi(label, fmt(count), previous === null ? '' : `<small class="mute">${fp(pct(count, previous))} от предыдущего этапа</small>`)
-    ).join('')}</div>
+  return `<section class="panel article-funnel">
+    <div class="ptitle"><b>Воронка продаж WB</b><span class="mute">${period} · Дней с данными: ${covered.length} из ${days.length}</span></div>
+    ${covered.length ? `<ol class="article-stages">${steps.map(([label, count, previous]) =>
+      `<li><span class="mute">${label}</span><strong>${fmt(count)}</strong>${previous === null ? '' : `<small>${fp(pct(count, previous))} от предыдущего этапа</small>`}</li>`
+    ).join('')}</ol>
     <p class="mute">Переход → заказ: ${fp(pct(fOrder, open))}</p>
     <details><summary>Воронка по дням</summary>
       <div class="tablewrap"><table>
@@ -719,6 +741,10 @@ function detail(nm) {
   $('#mbody').innerHTML = `
     <h2 style="margin:0 30px 4px 0">${esc(nmx.main)}</h2>
     <div class="mute">${esc(nmx.sub)} · <a href="https://www.wildberries.ru/catalog/${nm}/detail.aspx" target="_blank" rel="noopener">открыть на WB ↗</a></div>
+    <div class="article-primary">
+      ${articleFunnel(C, nm, days)}
+      <div id="article-margin">${periodMargin(C, nm)}</div>
+    </div>
     <div class="kpis" style="margin-top:12px">
       ${kpi('Заказы', rub(s.ordersSum), `<small class="mute">${fmt(s.orders)} шт</small>`)}
       ${kpi('Выручка', rub(s.revenue), `<small class="mute">% выкупа ${fp(s.buyPct)}</small>`)}
@@ -727,10 +753,8 @@ function detail(nm) {
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
     ${s.hasFin && !s.legacyFinance ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама WB ${rub(s.spend)} − НДС ${rub(s.vat)} − налог ${rub(s.tax)} − расходы вне WB ${rub(s.externalCosts)}.</div>` : ''}
-    <div id="article-margin">${periodMargin(C, nm)}</div>
     ${rnpPlanningPanel(C, [{ ...s, nm }], days, 'артикул')}
     ${marginBreakdown(C, [{ ...s, nm }], s)}
-    ${articleFunnel(C, nm, days)}
     <h3>Главное фото по дням</h3>
     <div class="photos">${ph.length ? ph.map((p, i) => `<figure class="${i === ph.length - 1 ? 'cur' : ''}"><a href="${esc(p.url)}" target="_blank"><img src="${esc(p.thumb || p.url)}" loading="lazy"></a><figcaption>${i === 0 ? 'с ' : 'смена '}${ddmm(p.date)}<br><span class="mute">${p.count || ''} фото</span></figcaption></figure>`).join('') : '<span class="mute">нет данных</span>'}</div>
     <div class="grid2" style="margin-top:12px">
