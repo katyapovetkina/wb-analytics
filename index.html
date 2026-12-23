@@ -8,11 +8,15 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
-:root{--bg:#f5f4f1;--card:#fff;--ink:#1d1d1f;--mute:#6e6e73;--line:#e7e5e0;--acc:#7b2cbf;--acc2:#c77dff;--soft:#f3ecfb;--good:#1a7f4b;--bad:#c62828;--warn:#b26a00}
+:root{
+  color-scheme:dark;
+  --bg:#090e17;--card:#111a29;--ink:#edf4fb;--mute:#a3b4ca;--line:#243247;
+  --acc:#4de2ed;--acc2:#4aa6fa;--soft:#123343;--good:#54dfac;--bad:#ff8296;--warn:#ffca76;
+}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
-select,input,button{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
-button{cursor:pointer}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
-a.btn{padding:7px 10px;border-radius:8px;border:1px solid var(--line);text-decoration:none;color:var(--ink);background:#fff;white-space:nowrap}
+select,input,button{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#162236;color:var(--ink)}
+button{cursor:pointer}button.pri{background:var(--acc);color:#162236;border-color:var(--acc)}
+a.btn{padding:7px 10px;border-radius:8px;border:1px solid var(--line);text-decoration:none;color:var(--ink);background:#162236;white-space:nowrap}
 .mute{color:var(--mute)}.sp{flex:1}.up{color:var(--good)}.down{color:var(--bad)}
 header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 18px;max-width:1600px;margin:0 auto}
@@ -21,23 +25,23 @@ h1{font-size:17px;margin:0 8px 0 0}
 .tab{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:9px 14px;color:var(--mute);font-weight:600;white-space:nowrap}
 .tab.on{color:var(--acc);border-bottom-color:var(--acc)}
 .chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 18px 10px;max-width:1600px;margin:0 auto}
-.chip{border-radius:20px;padding:4px 12px;font-size:13px;background:#fff}.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.chip{border-radius:20px;padding:4px 12px;font-size:13px;background:#162236}.chip.on{background:var(--acc);border-color:var(--acc);color:#162236}
 main{padding:16px 18px;max-width:1600px;margin:0 auto}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}.kpi b{display:block;font-size:22px;margin:2px 0;white-space:nowrap}.kpi small{font-size:12px}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
 .ptitle{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.ptitle b{font-size:15px}
-.funnel{display:flex;gap:6px;align-items:stretch}.fstep{flex:1;text-align:center}.fbar{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#fff;border-radius:8px;padding:10px 4px;margin:0 auto;min-width:60px}
+.funnel{display:flex;gap:6px;align-items:stretch}.fstep{flex:1;text-align:center}.fbar{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#162236;border-radius:8px;padding:10px 4px;margin:0 auto;min-width:60px}
 .farrow{align-self:center;font-size:12px;color:var(--mute);text-align:center;min-width:70px}.farrow b{display:block;color:var(--ink);font-size:15px}
 .tablewrap{overflow:auto;max-height:75vh}
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-thead th{position:sticky;top:0;background:#faf9f7;z-index:1;cursor:pointer;user-select:none;font-weight:600;font-size:12px;color:var(--mute)}thead tr.grp th{top:0;cursor:default;text-align:center;color:var(--ink);background:#f1eff9;border-left:2px solid #fff}
+thead th{position:sticky;top:0;background:#192639;z-index:1;cursor:pointer;user-select:none;font-weight:600;font-size:12px;color:var(--mute)}thead tr.grp th{top:0;cursor:default;text-align:center;color:var(--ink);background:#1c3045;border-left:2px solid #162236}
 thead tr.grp + tr th{top:31px}th:hover{color:var(--ink)}
-td.l,th.l{text-align:left;white-space:normal}tr.row:hover{background:#f7f2fc;cursor:pointer}td.gs,th.gs{border-left:2px solid #efedf7}
-tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
-.thumb{width:40px;height:53px;object-fit:cover;border-radius:6px;background:#eee;display:block}
+td.l,th.l{text-align:left;white-space:normal}tr.row:hover{background:#18364a;cursor:pointer}td.gs,th.gs{border-left:2px solid var(--line)}
+tfoot td{font-weight:700;background:#192639;position:sticky;bottom:0}
+.thumb{width:40px;height:53px;object-fit:cover;border-radius:6px;background:var(--line);display:block}
 .badge{display:inline-block;font-size:11px;padding:1px 6px;border-radius:10px;background:var(--soft);color:var(--acc);margin-top:2px}
-.badge.red{background:#fde8e8;color:var(--bad)}.badge.orange{background:#fff1dc;color:var(--warn)}
+.badge.red{background:#402331;color:var(--bad)}.badge.orange{background:#372a1c;color:var(--warn)}
 #login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px}
 #login input{width:100%;margin:10px 0}#err{color:var(--bad);min-height:20px}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:20;overflow:auto}.modal.on{display:block}
@@ -46,16 +50,16 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.grid2{grid-template-columns:1fr}}
 .photos{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}.photos figure{margin:0;text-align:center;font-size:12px}.photos img{width:110px;height:146px;object-fit:cover;border-radius:8px;border:2px solid transparent}
 .photos figure.cur img{border-color:var(--acc)}
-.note{background:#fff8e6;border:1px solid #f3dca5;border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.note{background:#28231e;border:1px solid #51412a;border-radius:10px;padding:10px 12px;margin-bottom:14px}
 .hide{display:none}
 #tbl{font-size:12px;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
 #tbl th,#tbl td{padding:4px 8px}
-#tbl thead tr.grp th{height:26px;background:#ece7f6}
-#tbl thead tr.grp + tr th{top:26px;height:30px;background:#f7f4fb}
+#tbl thead tr.grp th{height:26px;background:#193046}
+#tbl thead tr.grp + tr th{top:26px;height:30px;background:#192639}
 #tbl .thumb{width:28px;height:36px;border-radius:5px}
 #tbl tbody tr{--row-bg:var(--card);background:var(--row-bg)}
-#tbl tbody tr:nth-child(even){--row-bg:#faf9fd}
-#tbl tbody tr:hover{--row-bg:#f1e9fb}
+#tbl tbody tr:nth-child(even){--row-bg:#141e2e}
+#tbl tbody tr:hover{--row-bg:#18364a}
 #tbl tbody td:first-child,#tbl thead tr:last-child th:first-child,#tbl tfoot td:first-child{position:sticky;left:0;box-shadow:1px 0 var(--line)}
 #tbl tbody td:first-child{z-index:1;background:var(--row-bg)}
 #tbl thead tr:last-child th:first-child,#tbl tfoot td:first-child{z-index:3}
@@ -64,18 +68,84 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
 .article-primary .panel{margin-bottom:8px}
 .article-funnel{border-top:3px solid var(--acc)}
 .article-stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:0}
-.article-stages li{display:grid;gap:4px;align-content:start;background:#f8f5fc;border:1px solid #ebe4f3;border-radius:9px;padding:10px;min-height:88px}
+.article-stages li{display:grid;gap:4px;align-content:start;background:#152133;border:1px solid var(--line);border-radius:9px;padding:10px;min-height:88px}
 .article-stages strong{font-size:21px;line-height:1.15;font-variant-numeric:tabular-nums}
 .article-stages small{color:var(--mute)}
-#article-margin>section{background:#f8f5fc;border-color:#e5d9f0;border-top:3px solid var(--acc)}
+#article-margin>section{background:#152133;border-color:var(--line);border-top:3px solid var(--acc)}
 #article-margin .ptitle{justify-content:space-between}
 #article-margin .ptitle b{font-size:17px}
 @media(max-width:760px){.article-primary{grid-template-columns:1fr}.mbox{margin:10px;padding:12px}#tbl th,#tbl td{padding-inline:6px}}
+
+body{font-variant-numeric:tabular-nums;accent-color:var(--acc)}
+a,summary{color:var(--acc)}
+summary{cursor:pointer}
+button:hover,a.btn:hover,select:hover{border-color:#458da1;color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+header{background:#0c131f;box-shadow:0 6px 20px #03061040}
+.brand{display:flex;align-items:center;gap:10px;margin-right:12px;letter-spacing:-.5px}
+.brand span{border-left:1px solid var(--line);padding-left:10px;color:var(--acc)}
+.tabs,.chips,.bar{align-items:center;gap:6px;padding:8px 18px}
+.tabs{background:#0a111c;border-bottom:1px solid var(--line)}
+.tab,.chip{border:1px solid transparent;border-radius:7px;padding:5px 11px}
+.chip{white-space:nowrap;color:var(--mute);font-size:12px}
+.chip span{opacity:.8;margin-left:4px}
+.tab.on,.chip.on,button.pri,.fbar{background:var(--acc);color:#07151c;font-weight:700}
+.chips{overflow:auto;flex-wrap:nowrap;padding-top:0}
+.bar{font-size:13px}
+.bar label{white-space:nowrap}
+#q{flex:1;max-width:350px}
+#per,#article-select{border-color:#368a9b;color:var(--acc);font-weight:600}
+.kpi{background:linear-gradient(115deg,#172639,#101926);padding:12px 15px}
+.kpi b{letter-spacing:-.6px}
+.note{padding:7px 12px;margin-bottom:8px;font-size:12px;color:#ffd99e}
+.note summary{color:inherit}
+.panel,.kpi{border-radius:11px}
+#t-goods details{padding:7px 10px;font-size:12px;margin-bottom:9px}
+#tbl .grp th{color:#91e7f3;letter-spacing:.4px}
+#tbl tbody td:first-child{max-width:240px;overflow-wrap:anywhere}
+#tbl tbody td:nth-child(2),#tbl tbody td:nth-child(3){color:#8fe8f3}
+#tbl tfoot td{z-index:2}
+.modal{background:#050913e8;overscroll-behavior:contain}
+.mbox{background:var(--bg);max-width:1400px;margin:12px auto;border:1px solid var(--line)}
+.close{z-index:5;top:16px;right:18px;background:#1c293b;line-height:1}
+.article-head,.article-links{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.article-head{padding-right:44px}
+.article-head .thumb{width:48px;height:62px}
+#article-select{max-width:100%;font-size:16px}
+.article-links{margin:12px 0}
+.article-links button{border-radius:8px;color:#acdeeb;background:#102936;border-color:#21495c;padding:6px 13px}
+.article-links button:hover{background:#1a4154}
+.article-stages li:first-child{background:#113040;border-color:#246171}
+.article-stages strong{color:#a1edf3}
+.article-stages li:nth-child(2){order:1}
+.article-primary{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.grid2>*{min-width:0}
+.funnel{overflow:auto}
+#login{box-shadow:0 24px 80px #0005;border-top:3px solid var(--acc)}
+@media(max-width:950px){
+ header{position:static}
+ .bar,.tabs,.chips,main{padding-inline:10px}
+ .brand{font-size:14px;white-space:nowrap}
+ .article-primary{grid-template-columns:1fr}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .kpi{padding:9px;overflow-wrap:anywhere}
+ .kpi b{font-size:17px;white-space:normal}
+ #tbl tbody td:first-child{min-width:145px!important;max-width:145px}
+ #tbl .thumb{display:none}
+ .article-head{padding-right:28px}
+ .article-links{gap:5px}
+ .article-links button{padding:6px 8px}
+ .article-stages li{min-width:0;overflow-wrap:anywhere}
+ .mbox{margin:0;padding:10px;border:0}
+ .close{top:8px;right:5px}
+ #login{margin:10vh auto;width:94%}
+ input,select{max-width:100%}
+}
 </style>
 </head>
 <body>
 <div id="login">
-  <h2 style="margin-top:0">WB аналитика</h2>
+  <h2 class="brand">artModa <span>РНП · WB</span></h2>
   <div class="mute">Воронка, заказы, реклама, маржа и остатки. Данные зашифрованы — введите пароль.</div>
   <input id="pw" type="password" placeholder="Пароль" autofocus>
   <label class="mute"><input type="checkbox" id="remember" style="width:auto;margin:0 6px 0 0">Запомнить на этом устройстве</label>
@@ -85,8 +155,16 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
 
 <div id="app" class="hide">
 <header>
+  <div class="tabs">
+    <h1 class="brand">artModa <span>РНП</span></h1>
+    <button class="tab" data-t="overview">Обзор</button>
+    <button class="tab on" data-t="goods">Товары и маржа</button>
+    <button class="tab" data-t="ads">Реклама</button>
+    <button class="tab" data-t="days">По дням</button>
+  </div>
+
   <div class="bar">
-    <h1>WB аналитика</h1>
+
     <select id="cab" title="Кабинет"></select>
     <select id="per" title="Период"><option value="1">Сегодня</option><option value="y">Вчера</option><option value="7" selected>7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">90 дней</option></select>
     <input id="q" placeholder="Поиск: артикул, название" style="min-width:200px">
@@ -99,12 +177,6 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
     <button id="logout">Выйти</button>
   </div>
   <div class="chips" id="groups"></div>
-  <div class="tabs">
-    <button class="tab on" data-t="overview">Обзор</button>
-    <button class="tab" data-t="goods">Товары и маржа</button>
-    <button class="tab" data-t="ads">Реклама</button>
-    <button class="tab" data-t="days">По дням</button>
-  </div>
 </header>
 <main>
   <div id="notes"></div>
@@ -122,7 +194,7 @@ tfoot td{font-weight:700;background:#faf9f7;position:sticky;bottom:0}
   </section>
 
   <section id="t-goods" class="hide">
-    <div class="panel"><div class="ptitle"><b>Товары</b><span class="mute">нажмите на строку — откроется карточка товара; на заголовок — сортировка</span></div>
+    <div class="panel"><div class="ptitle"><b>Товары</b><span class="mute">Откройте товар для просмотра воронки и маржи</span></div>
     <details class="panel">
       <summary>Загрузить Excel «Воронка продаж» ВБ</summary>
       <p class="mute">Укажите период из отчёта. Выгружайте один период без сравнения и фильтра по источнику трафика.</p>
@@ -167,7 +239,7 @@ const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const isDemo = new URLSearchParams(location.search).has('demo');
 const DATA_URL = isDemo ? 'data/demo.enc.json' : 'data/data.enc.json';
-let DB, TAB = 'overview', GROUP = '', sortKey = 'ordersSum', sortDir = -1, adSort = 'spend', adDir = -1, charts = {}, PIVOT_TSV = '';
+let DB, TAB = 'goods', GROUP = '', sortKey = 'ordersSum', sortDir = -1, adSort = 'spend', adDir = -1, charts = {}, PIVOT_TSV = '';
 
 // ---------- вход и расшифровка ----------
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -352,7 +424,7 @@ function render() {
   const { list, whole } = filtered(C), T = totals(list, C, whole);
   // заметки
   let notes = '';
-  if (C.errors?.length) notes += `<div class="note"><b>Не всё загрузилось при последнем обновлении</b> — догрузится в следующие запуски:<br>${C.errors.map(esc).join('<br>')}</div>`;
+  if (C.errors?.length) notes += `<details class="note"><summary>ВБ обновил данные частично · подробнее</summary>${C.errors.map(esc).join('<br>')}</details>`;
   if (T.noCost) notes += `<div class="note">У ${T.noCost} товаров с продажами нет себестоимости в таблице — маржа по ним не считается.</div>`;
   if (list.some(r => r.legacyFinance) || (whole && calc(C, '0', periodDays().days).legacyFinance)) {
     notes += '<div class="note">Маржа появится после повторной выгрузки расходов WB за выбранный период.</div>';
@@ -613,7 +685,7 @@ function renderOverview(C, list, T, whole) {
 
 // ---------- Товары ----------
 const GCOLS = [
-  ['Воронка', [['open', 'Переходы', fmt], ['cr1', 'В корзину', fp], ['crAll', 'CR в заказ', fp], ['crDelta', 'Δ CR нед.', v => v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1)]]],
+  ['Воронка', [['totalViews', 'Показы', fmt], ['totalCtr', 'CTR', fp], ['open', 'Переходы', fmt], ['cr1', 'В корзину', fp], ['crAll', 'CR в заказ', fp], ['crDelta', 'Δ CR нед.', v => v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1)]]],
   ['Заказы', [['orders', 'шт', fmt], ['ordersSum', '₽', rub]]],
   ['Выкуп', [['buyPct', '% выкупа', fp], ['revenue', 'Выручка', rub]]],
   ['Реклама', [['spend', 'Расход', rub], ['drr', 'ДРР', fp]]],
@@ -628,7 +700,13 @@ function goodCell(r) {
     ${r.cost == null && (r.orders || r.retail) ? '<br><span class="badge orange">нет себестоимости</span>' : ''}</div></div></td>`;
 }
 function renderGoods(C, list, T) {
-  const L = sortList(list, sortKey, sortDir);
+  const { days } = periodDays();
+  const report = wbFunnelImports.get(C)?.get(days[0] + '/' + days.at(-1));
+  const rows = list.map(row => {
+    const traffic = report?.get(String(row.nm));
+    return { ...row, totalViews: traffic?.views, totalCtr: traffic?.ctr };
+  });
+  const L = sortList(rows, sortKey, sortDir);
   const color = { crDelta: 1, margin: 1, marginPct: 1 };
   const value = (r, key, format) => {
     if (r[key] != null || r.estimateMarginPct == null) return format(r[key]);
@@ -697,7 +775,9 @@ function renderPivot(C, list) {
 // ---------- графики ----------
 function drawChart(id, labels, sets) {
   charts[id]?.destroy();
-  const colors = ['#7b2cbf', '#e07a00', '#1a7f4b', '#2b6cb0', '#c77dff'];
+  Chart.defaults.color = '#aec0d7';
+  Chart.defaults.borderColor = '#27354a';
+  const colors = ['#4de2ed', '#ffba66', '#54dfac', '#a194ff', '#ff8296'];
   const ax = k => sets.some(s => s.yAxisID === k);
   charts[id] = new Chart(document.getElementById(id), {
     type: 'line',
@@ -768,6 +848,7 @@ window.addEventListener('wb-rnp-report', async event => {
   try {
     await saveReport(name,period,products);
     $('#wb-funnel-status').textContent = 'ВБ · ' + ddmm(start) + '–' + ddmm(end) + ' · сохранено артикулов: ' + products.size;
+    if (TAB === 'goods' && $('#cab').value === name) render();
     const section = document.querySelector('#mbody .article-funnel');
     if (section && $('#cab').value === name) section.outerHTML = articleFunnel(cabinet,section.dataset.article,periodDays().days);
   } catch { $('#wb-funnel-status').textContent = 'Не удалось сохранить отчёт в браузере.'; }
@@ -817,6 +898,7 @@ $('#wb-funnel-import').onclick = async () => {
     if (!matches) throw new Error('В этом кабинете нет артикулов из файла.');
     const name = Object.keys(DB.cabinets).find(key => DB.cabinets[key] === cabinet);
     await saveReport(name, start + '/' + end, products);
+    if (TAB === 'goods') render();
     status.textContent = `Сохранено в браузере: ${matches} артикулов за ${ddmm(start)}–${ddmm(end)}.`;
   } catch (error) {
     status.textContent = error.message;
@@ -873,18 +955,28 @@ function articleFunnel(C, nm, days) {
   </section>`;
 }
 function detail(nm) {
-  const C = DB.cabinets[$('#cab').value]; const card = C.cards[nm] || {}, nmx = nameOf(C, nm);
+  const C = DB.cabinets[$('#cab').value];
   const { days } = periodDays();
   const ph = C.photoHistory[nm] || [], s = calc(C, nm, days);
   const wh = Object.entries(C.stockWh[nm] || {}).sort((a, b) => b[1] - a[1]);
   const V = days.map(d => dayVals(C, nm, d));
+  const photo = C.cards[nm]?.photo || ph.at(-1)?.thumb;
   $('#mbody').innerHTML = `
-    <h2 style="margin:0 30px 4px 0">${esc(nmx.main)}</h2>
-    <div class="mute">${esc(nmx.sub)} · <a href="https://www.wildberries.ru/catalog/${nm}/detail.aspx" target="_blank" rel="noopener">открыть на WB ↗</a></div>
-    <div class="article-primary">
-      ${articleFunnel(C, nm, days)}
-      <div id="article-margin">${periodMargin(C, nm)}</div>
+    <div class="article-head">
+      ${photo ? `<img class="thumb" src="${esc(photo)}" alt="">` : ''}
+      <select id="article-select" aria-label="Артикул">
+        ${nmList(C).map(id => `<option value="${esc(id)}" ${id === String(nm) ? 'selected' : ''}>${esc(nameOf(C,id).main)} · ${esc(id)}</option>`).join('')}
+      </select>
+      <span class="mute">${ddmm(days[0])}–${ddmm(days.at(-1))}</span>
+      <a href="https://www.wildberries.ru/catalog/${nm}/detail.aspx" target="_blank" rel="noopener">На WB ↗</a>
     </div>
+    <nav class="article-links" aria-label="Разделы артикула">
+      <button data-section=".article-funnel">Воронка</button>
+      <button data-section="#article-margin">Маржа</button>
+      <button data-section="#graphs">Графики</button>
+      <button data-section="#daily-table">По дням</button>
+      <button data-section="#warehouses">Склады</button>
+    </nav>
     <div class="kpis" style="margin-top:12px">
       ${kpi('Заказы', rub(s.ordersSum), `<small class="mute">${fmt(s.orders)} шт</small>`)}
       ${kpi('Выручка', rub(s.revenue), `<small class="mute">% выкупа ${fp(s.buyPct)}</small>`)}
@@ -892,23 +984,32 @@ function detail(nm) {
       ${kpi('Реклама', rub(s.spend), `<small class="mute">ДРР ${fp(s.drr)} · CTR ${fp(s.ctr)}</small>`)}
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
+    <div class="article-primary">
+      ${articleFunnel(C, nm, days)}
+      <div id="article-margin">${periodMargin(C, nm)}</div>
+    </div>
     ${s.hasFin && !s.legacyFinance ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама WB ${rub(s.spend)} − НДС ${rub(s.vat)} − налог ${rub(s.tax)} − расходы вне WB ${rub(s.externalCosts)}.</div>` : ''}
     ${rnpPlanningPanel(C, [{ ...s, nm }], days, 'артикул')}
     ${marginBreakdown(C, [{ ...s, nm }], s)}
     <h3>Главное фото по дням</h3>
     <div class="photos">${ph.length ? ph.map((p, i) => `<figure class="${i === ph.length - 1 ? 'cur' : ''}"><a href="${esc(p.url)}" target="_blank"><img src="${esc(p.thumb || p.url)}" loading="lazy"></a><figcaption>${i === 0 ? 'с ' : 'смена '}${ddmm(p.date)}<br><span class="mute">${p.count || ''} фото</span></figcaption></figure>`).join('') : '<span class="mute">нет данных</span>'}</div>
-    <div class="grid2" style="margin-top:12px">
+    <div class="grid2" id="graphs" style="margin-top:12px">
       <div><h3>Воронка по дням</h3><canvas id="chF" height="170"></canvas></div>
       <div><h3>Заказы, реклама, остаток</h3><canvas id="chS" height="170"></canvas></div>
     </div>
-    <h3>По дням</h3>
+    <h3 id="daily-table">По дням</h3>
     <div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th>Переходы</th><th>Корзина</th><th>CR в заказ</th><th>Заказы</th><th>Заказы, ₽</th><th>Выкупы</th><th>Выручка</th><th>Реклама</th><th>ДРР</th><th>Маржа, ₽</th><th>Маржа от продаж, %</th><th>Остаток</th></tr></thead><tbody>
     ${[...days].reverse().map((d, k) => { const v = V[days.length - 1 - k];
       return `<tr><td class="l">${ddmm(d)}${v.photo ? ' <span class="badge">фото</span>' : ''}</td><td>${fmt(v.open)}</td><td>${fmt(v.cart)}</td><td>${fp(v.crAll)}</td><td>${fmt(v.orders)}</td><td>${rub(v.ordersSum)}</td><td>${fmt(v.buyout)}</td><td>${rub(v.revenue)}</td><td>${rub(v.spend)}</td><td>${fp(v.drr)}</td><td class="${cls(v.margin)}">${rub(v.margin)}</td><td class="${cls(v.marginPct)}">${fp(v.marginPct)}</td><td>${fmt(v.stock)}</td></tr>`; }).join('')}
     </tbody></table></div>
-    <h3>Остатки по складам</h3>
+    <h3 id="warehouses">Остатки по складам</h3>
     ${wh.length ? `<table style="max-width:520px"><tbody>${wh.map(([w, q]) => `<tr><td class="l">${esc(w)}</td><td>${fmt(q)}</td></tr>`).join('')}</tbody></table>` : '<span class="mute">нет остатков</span>'}`;
   $('#modal').classList.add('on');
+  $('#modal').scrollTop = 0;
+  $('#article-select').onchange = event => detail(event.target.value);
+  document.querySelectorAll('.article-links button').forEach(button => {
+    button.onclick = () => $(button.dataset.section).scrollIntoView({block:'start'});
+  });
   const L = days.map(ddmm);
   const funnel = C.funnel[nm] || {};
   drawChart('chF', L, [
