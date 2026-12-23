@@ -141,6 +141,34 @@ header{background:#0c131f;box-shadow:0 6px 20px #03061040}
  #login{margin:10vh auto;width:94%}
  input,select{max-width:100%}
 }
+.chip.on .mute{color:inherit}
+body:has(.modal.on){overflow:hidden}
+.mbox{max-width:1460px;padding-top:0}
+.article-tools{position:sticky;top:0;z-index:4;background:var(--bg);padding:12px 42px 8px 0;border-bottom:1px solid var(--line)}
+.article-links{margin:8px 0 0}
+.article-links button{padding:5px 12px}
+.article-head input{width:165px}
+.article-head select{width:min(360px,100%)}
+.article-head .periods{display:flex;gap:3px}
+.periods button{font-size:13px;padding:5px 10px}
+.periods button[aria-pressed=true]{background:var(--acc);color:var(--bg);font-weight:700}
+.close{position:fixed;right:max(24px,calc(50% - 696px));top:25px}
+#mbody .kpis{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:7px}
+#mbody .kpi{padding:10px 12px}
+#mbody .kpi b{font-size:20px}
+.comparison{display:flex;align-items:center;gap:10px 22px;flex-wrap:wrap;border-left:3px solid var(--acc);padding:10px 14px;background:var(--card);border-radius:8px;font-size:13px}
+.scenario{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.scenario input{width:120px;margin:8px}
+.scenario output{font-size:17px;font-weight:700}
+.scenario p{margin:2px 0}
+#article-margin .panel{overflow-wrap:anywhere}
+@media(max-width:840px){
+ .article-tools{position:static;padding-right:32px}
+ .close{top:10px;right:15px}
+ .article-head input{flex:1}
+ #mbody .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #mbody .kpi b{font-size:16px}
+}
 </style>
 </head>
 <body>
@@ -194,7 +222,7 @@ header{background:#0c131f;box-shadow:0 6px 20px #03061040}
   </section>
 
   <section id="t-goods" class="hide">
-    <div class="panel"><div class="ptitle"><b>Товары</b><span class="mute">Откройте товар для просмотра воронки и маржи</span></div>
+    <div class="panel"><div class="ptitle"><b>Товары</b><span class="mute" id="traffic-coverage"></span></div>
     <details class="panel">
       <summary>Загрузить Excel «Воронка продаж» ВБ</summary>
       <p class="mute">Укажите период из отчёта. Выгружайте один период без сравнения и фильтра по источнику трафика.</p>
@@ -408,7 +436,12 @@ function init() {
   for (const id of ['#per', '#onlyActive', '#pm']) $(id).onchange = render;
   $('#cab').onchange = () => { GROUP = ''; render(); };
   $('#q').oninput = render;
-  document.querySelectorAll('.tab').forEach(b => b.onclick = () => { TAB = b.dataset.t; document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b)); render(); });
+  document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+    TAB = b.dataset.t;
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+    render();
+    window.scrollTo(0, 0);
+  });
   $('#pcopy').onclick = async () => { try { await navigator.clipboard.writeText(PIVOT_TSV); $('#pmsg').textContent = 'Скопировано — вставьте в таблицу (Ctrl+V)'; } catch { $('#pmsg').textContent = 'Не удалось скопировать'; } };
   render();
 }
@@ -707,6 +740,14 @@ function renderGoods(C, list, T) {
     return { ...row, totalViews: traffic?.views, totalCtr: traffic?.ctr };
   });
   const L = sortList(rows, sortKey, sortDir);
+  const covered = rows.filter(row => row.totalViews != null && row.totalCtr != null);
+  const coverage = report ? `Показы и CTR · ${covered.length} из ${rows.length} товаров`
+    : days.length === 7 ? 'Общие показы и CTR за эту неделю пока не поступили из ВБ'
+    : 'Автозагрузка показов и CTR доступна за 7 дней';
+  $('#traffic-coverage').textContent = ddmm(days[0]) + '–' + ddmm(days.at(-1)) + ' · ' + coverage;
+  if (covered.length && covered.length === rows.length) {
+    T.totalViews = covered.reduce((sum,row) => sum + row.totalViews, 0);
+  }
   const color = { crDelta: 1, margin: 1, marginPct: 1 };
   const value = (r, key, format) => {
     if (r[key] != null || r.estimateMarginPct == null) return format(r[key]);
@@ -954,6 +995,23 @@ function articleFunnel(C, nm, days) {
     '<p class="mute">WB не передал данные воронки за выбранный период.</p>'}
   </section>`;
 }
+function categoryComparison(C, nm, days, product) {
+  const category = groupOf(C, nm);
+  const peers = nmList(C).filter(id => id !== String(nm) && groupOf(C,id) === category);
+  const stats = peers.map(id => calc(C,id,days)).filter(row => row.open > 0);
+  if (!stats.length || !product.open) return '';
+  const sum = key => stats.reduce((n,row) => n + row[key], 0);
+  const metric = (label, current, average) => {
+    if (current == null || average == null) return '';
+    const diff = current - average;
+    return `<span>${label} <b>${fp(current)}</b> <span class="mute">/ ${fp(average)}</span>
+      <span class="${cls(diff)}">${diff > 0 ? '+' : ''}${diff.toFixed(1)} п.п.</span></span>`;
+  };
+  return `<div class="comparison"><b>Артикул / ${esc(category)} <span class="mute">· другие товары (${stats.length})</span></b>
+    ${metric('В корзину',product.cr1,pct(sum('cart'),sum('open')))}
+    ${metric('Корзина → заказ',product.cr2,pct(sum('fOrder'),sum('cart')))}
+    ${metric('Переход → заказ',product.crAll,pct(sum('fOrder'),sum('open')))}</div>`;
+}
 function detail(nm) {
   const C = DB.cabinets[$('#cab').value];
   const { days } = periodDays();
@@ -961,34 +1019,55 @@ function detail(nm) {
   const wh = Object.entries(C.stockWh[nm] || {}).sort((a, b) => b[1] - a[1]);
   const V = days.map(d => dayVals(C, nm, d));
   const photo = C.cards[nm]?.photo || ph.at(-1)?.thumb;
+  const stock = lastStock(C,nm);
+  const dailyOrders = calc(C,nm,range(mskDay(),14)).oCount / 14;
+  const estimated = s.marginPct == null && s.estimateMarginPct != null;
+  const margin = estimated ? s.estimateMargin : s.margin;
+  const marginRate = estimated ? s.estimateMarginPct : s.marginPct;
+  const options = ids => ids.map(id => `<option value="${esc(id)}" ${id === String(nm) ? 'selected' : ''}>${esc(nameOf(C,id).main)} · ${esc(id)}</option>`).join('');
+  const ids = nmList(C);
   $('#mbody').innerHTML = `
+    <div class="article-tools">
     <div class="article-head">
       ${photo ? `<img class="thumb" src="${esc(photo)}" alt="">` : ''}
+      <input id="article-search" type="search" placeholder="Поиск артикула" aria-label="Поиск артикула">
       <select id="article-select" aria-label="Артикул">
-        ${nmList(C).map(id => `<option value="${esc(id)}" ${id === String(nm) ? 'selected' : ''}>${esc(nameOf(C,id).main)} · ${esc(id)}</option>`).join('')}
+        ${options(ids)}
       </select>
+      <div class="periods">${[7,14,30,90].map(n => `<button data-days="${n}" aria-pressed="${days.length === n}">${n} дн.</button>`).join('')}</div>
       <span class="mute">${ddmm(days[0])}–${ddmm(days.at(-1))}</span>
       <a href="https://www.wildberries.ru/catalog/${nm}/detail.aspx" target="_blank" rel="noopener">На WB ↗</a>
     </div>
     <nav class="article-links" aria-label="Разделы артикула">
       <button data-section=".article-funnel">Воронка</button>
       <button data-section="#article-margin">Маржа</button>
+      ${marginRate == null ? '' : '<button data-section="#scenario">Что если</button>'}
       <button data-section="#graphs">Графики</button>
       <button data-section="#daily-table">По дням</button>
       <button data-section="#warehouses">Склады</button>
     </nav>
+    </div>
     <div class="kpis" style="margin-top:12px">
+      ${kpi('Остаток, шт', fmt(stock?.qty), `<small class="mute">${stock && dailyOrders > 0 ? 'На ' + Math.floor(stock.qty/dailyOrders) + ' дн. · ' : ''}К клиенту ${fmt(stock?.to)} · обратно ${fmt(stock?.from)}</small>`)}
       ${kpi('Заказы', rub(s.ordersSum), `<small class="mute">${fmt(s.orders)} шт</small>`)}
       ${kpi('Выручка', rub(s.revenue), `<small class="mute">% выкупа ${fp(s.buyPct)}</small>`)}
-      ${kpi('Маржа от продаж', fp(s.marginPct), `<small class="${cls(s.margin)}">${rub(s.margin)}</small> <small class="mute">· продажи ${rub(s.sales)} · с/с ${rub(s.cost)}</small>`)}
+      ${kpi(estimated ? 'Оценка маржи' : 'Маржа от продаж', `<span class="${cls(margin)}">${estimated ? '≈ ' : ''}${fp(marginRate)}</span>`, `<small class="${cls(margin)}">${rub(margin)}</small> <small class="mute">${estimated && !s.sales ? '· от выручки' : ''}</small>`)}
+      ${kpi('Себестоимость / шт',rub(s.cost),`<small class="mute">Логистика за период ${s.hasFin ? rub(s.logistics) : '—'}</small>`)}
       ${kpi('Реклама', rub(s.spend), `<small class="mute">ДРР ${fp(s.drr)} · CTR ${fp(s.ctr)}</small>`)}
       ${kpi('Конверсия в заказ', fp(s.crAll), `<small class="mute">в корзину ${fp(s.cr1)}</small>`)}
     </div>
+    ${categoryComparison(C,nm,days,s)}
     <div class="article-primary">
       ${articleFunnel(C, nm, days)}
       <div id="article-margin">${periodMargin(C, nm)}</div>
     </div>
     ${s.hasFin && !s.legacyFinance ? `<div class="mute" style="margin-bottom:8px">Маржа = к перечислению ${rub(s.forPay)} − логистика ${rub(s.logistics)} − удержания ${rub(s.other)} − себестоимость ${rub(s.cogs)} − реклама WB ${rub(s.spend)} − НДС ${rub(s.vat)} − налог ${rub(s.tax)} − расходы вне WB ${rub(s.externalCosts)}.</div>` : ''}
+    ${marginRate == null ? '' : `<details id="scenario" class="scenario">
+      <summary>Что если изменить расходы на рекламу за ${ddmm(days[0])}–${ddmm(days.at(-1))}</summary>
+      <label>Реклама, ₽ <input type="number" id="scenario-spend" min="0" step="any" value="${s.spend}"></label>
+      <output id="scenario-result"></output>
+      <p class="mute">Продажи и прочие расходы фиксированы. База расчёта — ${s.sales > 0 ? 'продажи до СПП' : 'выручка по выкупам'}. Изменения действуют только в этом расчёте.</p>
+    </details>`}
     ${rnpPlanningPanel(C, [{ ...s, nm }], days, 'артикул')}
     ${marginBreakdown(C, [{ ...s, nm }], s)}
     <h3>Главное фото по дням</h3>
@@ -1007,8 +1086,45 @@ function detail(nm) {
   $('#modal').classList.add('on');
   $('#modal').scrollTop = 0;
   $('#article-select').onchange = event => detail(event.target.value);
+  const search = $('#article-search');
+  const picker = $('#article-select');
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase();
+    const matches = ids.filter(id => [id,nameOf(C,id).main,C.cards[id]?.vendorCode].join(' ').toLowerCase().includes(query));
+    picker.innerHTML = matches.length ? options(matches) : '<option disabled>Нет совпадений</option>';
+    if (!matches.includes(String(nm)) && matches.length) picker.insertAdjacentHTML('afterbegin','<option selected disabled value="">Выберите товар</option>');
+  };
+  search.onkeydown = event => {
+    if (event.key === 'Enter') {
+      const match = picker.querySelector('option:not(:disabled)');
+      if (match) detail(match.value);
+    }
+  };
+  document.querySelectorAll('.periods button').forEach(button => {
+    button.onclick = () => {
+      $('#per').value = button.dataset.days;
+      render();
+      detail(nm);
+    };
+  });
+  const spend = $('#scenario-spend');
+  if (marginRate != null && spend) {
+    spend.oninput = () => {
+      const result = margin + s.spend - spend.valueAsNumber;
+      $('#scenario-result').textContent = spend.valueAsNumber >= 0
+        ? 'Оценка маржи ' + rub(result) + ' · ' + fp(pct(result,s.estimateSales))
+        : 'Введите расходы от 0 ₽';
+    };
+    spend.oninput();
+  }
   document.querySelectorAll('.article-links button').forEach(button => {
-    button.onclick = () => $(button.dataset.section).scrollIntoView({block:'start'});
+    button.onclick = () => {
+      const target = $(button.dataset.section);
+      if (target.tagName === 'DETAILS') target.open = true;
+      const tools = $('.article-tools');
+      const offset = getComputedStyle(tools).position === 'sticky' ? tools.offsetHeight : 0;
+      $('#modal').scrollTop += target.getBoundingClientRect().top - offset - 10;
+    };
   });
   const L = days.map(ddmm);
   const funnel = C.funnel[nm] || {};
